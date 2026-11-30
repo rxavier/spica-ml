@@ -13,8 +13,8 @@ dependencies = [
 ]
 
 [tool.setuptools]
-package-dir = {"" = "pipeline"}
+package-dir = {"" = "."}
 
 [tool.setuptools.packages.find]
-where = ["pipeline"]
+where = ["."]
 include = ["spica_transitions*"]
