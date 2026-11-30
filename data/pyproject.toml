@@ -1,0 +1,17 @@
+[project]
+name = "spica-transitions"
+version = "0.1.0"
+description = "Spica transition dataset pipeline: KEXP, Deezer, The Current, AcousticBrainz, MusicBrainz"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb",
+    "httpx",
+    "numpy",
+    "polars",
+    "tqdm",
+    "zstandard",
+]
+
+[tool.setuptools]
+package-dir = {"" = "pipeline"}
+packages = ["spica_transitions"]

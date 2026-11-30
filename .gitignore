@@ -1,10 +1,12 @@
+data/*
+!data/pipeline/
+!data/pipeline/**
+!data/README.md
+!data/pyproject.toml
 .venv/
-data/
 models/
 logs/
 __pycache__/
 *.pyc
-
 .env
-
 .spotify-token.json
