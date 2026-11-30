@@ -6,7 +6,7 @@ from .paths import ROOT
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 KEXP_DB = DATA / "kexp.sqlite"
-CORPUS_DB = DATA / "corpus.sqlite"
+DEEZER_DB = DATA / "deezer.sqlite"
 DEEZER_DIR = DATA / "deezer"
 THECURRENT_DIR = DATA / "thecurrent"
 AB_DIR = DATA / "ab"

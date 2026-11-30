@@ -15,19 +15,16 @@ def norm(s): return re.sub(r'[^a-z0-9]+',' ',(s or '').lower()).strip()
 def key_for(song_id, artist, title): return f'thecurrent:{song_id}' if song_id else f'thecurrent:{zlib.crc32((norm(artist)+"|"+norm(title)).encode())}'
 
 def load_mb():
-    by_album={}; by_at={}
     by_rg={}
     if RG.exists():
         g=pl.read_parquet(RG,columns=['release_group_gid','title','mbid'])
         for r in g.iter_rows(named=True):
             if r['release_group_gid'] and r['title']: by_rg.setdefault((r['release_group_gid'],norm(r['title'])),r['mbid'])
-    return by_album,by_at,by_rg
+    return by_rg
 
-def resolve(row, by_album, by_at, by_rg):
+def resolve(row, by_rg):
     k=(row['album_mbid'],norm(row['title']))
-    if row['album_mbid'] and k in by_rg: return by_rg[k]
-    if row['album_mbid'] and k in by_album: return by_album[k]
-    return by_at.get((norm(row['artist']),norm(row['title'])))
+    return by_rg.get(k) if row['album_mbid'] else None
 
 def run():
     OUT.mkdir(parents=True,exist_ok=True)
@@ -37,12 +34,12 @@ def run():
     df=df.with_columns(pl.col('played_at').str.strptime(pl.Datetime,'%Y-%m-%dT%H:%M:%S%.f%z',strict=False).alias('ts'))
     df=df.filter(pl.col('ts').is_not_null() & pl.col('artist').is_not_null() & pl.col('title').is_not_null())
     print('plays',df.height,flush=True)
-    by_album,by_at,by_rg=load_mb()
+    by_rg=load_mb()
     u=df.unique('song_id',keep='first')
     rows=[]
     for r in u.iter_rows(named=True):
         rows.append({'song_id':r['song_id'],'artist':r['artist'],'title':r['title'],'album':r['album'],
-                     'year':r.get('year'),'album_mbid':r['album_mbid'],'mbid':resolve(r,by_album,by_at,by_rg)})
+                     'year':r.get('year'),'album_mbid':r['album_mbid'],'mbid':resolve(r,by_rg)})
     tk=pl.DataFrame(rows,infer_schema_length=None).with_columns(pl.struct(['song_id','artist','title']).map_elements(
         lambda r:key_for(r['song_id'],r['artist'],r['title']),return_dtype=pl.Utf8).alias('id'))
     print('unique tracks',tk.height,'with mbid',tk.filter(pl.col('mbid').is_not_null() & (pl.col('mbid')!='')).height,flush=True)

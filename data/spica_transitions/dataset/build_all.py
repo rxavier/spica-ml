@@ -1,4 +1,4 @@
-"""Rebuild source -> MBID -> features -> context -> manifest."""
+"""Rebuild source -> MBID -> years -> features -> context."""
 from __future__ import annotations
 from .. import config
 import shutil

@@ -1,9 +1,8 @@
 """Fetch KEXP plays into SQLite, resumable by API offset.
 
-KEXP's v2 API is reverse-chronological and ignores airdate filters, so the
-window is addressed by the play-row offset range measured from the API:
-offset 540k ~= 2022-12 and 990k ~= 2020-01. Every page is cached in `raw_pages`
-so re-running only fetches what is missing.
+KEXP's v2 API is reverse-chronological and ignores airdate filters, so fetching
+is addressed by play-row offset. Every page is cached in `raw_pages`, so
+re-running only fetches what is missing.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from datetime import datetime
 
 import httpx
 
-from . import store
+from . import kexp_store
 
 API = "https://api.kexp.org/v2/plays/"
 UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
@@ -92,7 +91,7 @@ async def _get_page(
 
 
 async def fetch(start: int, end: int, concurrency: int) -> None:
-    conn = store.connect()
+    conn = kexp_store.connect()
     done = {row[0] for row in conn.execute("SELECT offset FROM raw_pages")}
     offsets = [o for o in range(start, end + 1, PAGE) if o not in done]
     print(f"pages to fetch: {len(offsets):,} (already cached: {len(done):,})", flush=True)

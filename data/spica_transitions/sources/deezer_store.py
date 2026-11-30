@@ -1,18 +1,17 @@
-"""Shared store for public playlist sequences (Deezer editorial, ListenBrainz).
+"""SQLite store for Deezer editorial playlists.
 
-Kept apart from the KEXP index: this is a transition corpus, not a station. One
+Kept apart from the KEXP index: this is the Deezer playlist store, not the KEXP station index. One
 row per playlist order, one row per playlist track. Deezer tracks carry ISRCs
-(MBID resolution is a separate step); LB tracks are already recording MBIDs.
 """
 
 from __future__ import annotations
-from ..paths import ROOT
+from .. import config
 
 import json
 import sqlite3
 from pathlib import Path
 
-PATH = ROOT / "data" / "corpus.sqlite"
+PATH = config.DEEZER_DB
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS playlists (

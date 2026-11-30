@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS plays_ts ON plays(airdate_ts);
 
 
 def connect() -> sqlite3.Connection:
-    config.DATA.mkdir(parents=True, exist_ok=True)
+    config.KEXP_DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(config.KEXP_DB, timeout=60)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
