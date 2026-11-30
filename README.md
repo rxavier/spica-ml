@@ -17,6 +17,8 @@ processed Parquet artifacts.
 - `data/pyproject.toml` — data pipeline dependencies
 - local data, caches, and exports are git-ignored
 
+Intermediate datasets and their producers: [`DATASETS.md`](DATASETS.md).
+
 Training code will live in `train/` later.
 
 ## Run
