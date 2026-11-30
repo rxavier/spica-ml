@@ -6,12 +6,13 @@ row per playlist order, one row per playlist track. Deezer tracks carry ISRCs
 """
 
 from __future__ import annotations
+from ..paths import ROOT
 
 import json
 import sqlite3
 from pathlib import Path
 
-PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "corpus.sqlite"
+PATH = ROOT / "data" / "corpus.sqlite"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS playlists (

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent.parent
+from .paths import ROOT
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 AB_DIR = DATA / "ab"

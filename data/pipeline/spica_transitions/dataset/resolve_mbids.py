@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import duckdb
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 OUT=ROOT/'data/final_v3/tracks_resolved.parquet'
 
 def run():

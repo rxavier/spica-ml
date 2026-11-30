@@ -5,7 +5,7 @@ from pathlib import Path
 import zlib
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 SRC=ROOT/'data/final_v3'; OUT=ROOT/'data/final_features_v3'
 HL=ROOT/'data/ab/highlevel_full.parquet'
 def split_for(source,seq):

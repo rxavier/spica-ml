@@ -5,7 +5,7 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 MB=ROOT/'data/mb'
 DUMP=MB/'mbdump'
 ARCHIVE=MB/'mbdump.tar.bz2'

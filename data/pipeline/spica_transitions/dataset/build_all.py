@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import build_dataset, resolve_mbids, fill_years, build_features, context_features
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 
 def run():
     build_dataset.run()

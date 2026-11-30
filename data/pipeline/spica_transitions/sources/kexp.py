@@ -15,7 +15,8 @@ from datetime import datetime
 
 import httpx
 
-from . import config, store
+from .. import config
+from . import store
 
 INSERT_PLAY = """
 INSERT OR REPLACE INTO plays

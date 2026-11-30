@@ -4,7 +4,7 @@ import argparse, asyncio, json, sqlite3, time
 from pathlib import Path
 import httpx, polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 DB=ROOT/'data/ab/highlevel_cache.sqlite'
 API='https://acousticbrainz.org/api/v1/high-level'
 UA={'User-Agent':'spica-transitions/0.1 (local research)'}

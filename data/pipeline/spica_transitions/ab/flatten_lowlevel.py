@@ -4,7 +4,7 @@ import argparse, json, sqlite3
 from pathlib import Path
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 DB=ROOT/'data/ab/lowlevel_cache.sqlite'
 PARTS=ROOT/'data/ab/lowlevel_flat'
 OUT=ROOT/'data/ab/lowlevel_full.parquet'

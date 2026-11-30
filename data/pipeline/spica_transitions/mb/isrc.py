@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-from . import corpus
+from ..sources import corpus
 
 API = "https://musicbrainz.org/ws/2/isrc/{isrc}?fmt=json"
 UA = {"User-Agent": "spica-transitions/0.1 ( rafael@example.com )"}

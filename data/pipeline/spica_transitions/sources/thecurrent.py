@@ -4,7 +4,7 @@ import re, zlib
 from pathlib import Path
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 RAW=ROOT/'data/raw/thecurrent'
 OUT=ROOT/'data/thecurrent'
 MB=ROOT/'data/mb/mb_tracks.parquet'

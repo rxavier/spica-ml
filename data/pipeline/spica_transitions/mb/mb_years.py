@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 import duckdb
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 ARCHIVE=Path('/media/tmp/spica-transition-dumps/mb/mbdump.tar.bz2')
 DUMP=Path('/media/tmp/spica-transition-dumps/mb/mbdump')
 SIMPLE=ROOT/'data/mb/simple'

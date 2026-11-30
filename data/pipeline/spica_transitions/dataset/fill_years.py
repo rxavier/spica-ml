@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 YEARS=ROOT/'data/mb/recording_years.parquet'
 
 def run():

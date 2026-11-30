@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from .paths import ROOT
 OUT=ROOT/'data/final_v2'
 def k(s): return re.sub(r'[^a-z0-9]+',' ',(s or '').lower()).strip()
 def split_hash(v): 

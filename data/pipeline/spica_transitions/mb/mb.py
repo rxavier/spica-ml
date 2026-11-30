@@ -18,7 +18,8 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
-from . import config, corpus
+from .. import config
+from ..sources import corpus
 
 MB_DIR = config.ROOT / "data" / "mb"
 DUMP = MB_DIR / "mbdump"

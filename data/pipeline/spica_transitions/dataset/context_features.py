@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import numpy as np, polars as pl
 
-ROOT=Path(__file__).resolve().parent.parent.parent.parent
+from ..paths import ROOT
 SRC=ROOT/'data/final_features'; OUT=SRC/'context'
 
 def artist_key(s): return re.sub(r'[^a-z0-9]+',' ',(s or '').lower()).strip()
