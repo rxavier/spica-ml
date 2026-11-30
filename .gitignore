@@ -1,7 +1,6 @@
 data/*
 !data/spica_transitions/
 !data/spica_transitions/**
-!data/README.md
 !data/pyproject.toml
 .venv/
 models/

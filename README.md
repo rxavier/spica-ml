@@ -1,15 +1,23 @@
 # spica-transitions
 
-Data pipeline for the Spica transition dataset.
+Data-only pipeline for the Spica transition dataset.
+
+## Dataset
+
+Processed datasets are published on Hugging Face:
+
+https://huggingface.co/datasets/rxavier/spica
+
+That repository is private. This GitHub repo contains **pipeline code**, not the
+processed Parquet artifacts.
 
 ## Layout
 
-- `data/spica_transitions/` — ingestion, MB/AB enrichment, dataset builders
-- `data/export/` — exact HF export layout (git-ignored)
-- `data/README.md` — dataset card
-- data artifacts and caches are git-ignored
+- `data/spica_transitions/` — source ingestion, MB/AB enrichment, dataset builders
+- `data/pyproject.toml` — data pipeline dependencies
+- local data, caches, and exports are git-ignored
 
-Training code will live in `train/` later. This repo is data-only for now.
+Training code will live in `train/` later.
 
 ## Run
 
@@ -17,7 +25,8 @@ Training code will live in `train/` later. This repo is data-only for now.
 cd data
 uv venv .venv
 uv pip install -e .
-PYTHONPATH=. .venv/bin/python -m spica_transitions.build_all
+.venv/bin/python -m spica_transitions.build_all
 ```
 
-Heavy jobs need the MusicBrainz dumps and AB caches; see `data/README.md`.
+MB/AB dumps are read from `SPICA_DUMP_DIR` (default:
+`/media/tmp/spica-transition-dumps`).
