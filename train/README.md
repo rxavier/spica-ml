@@ -1,0 +1,199 @@
+# Next-track ranker
+
+Scores candidate tracks against a short listening context. Given 1–6 recently
+played tracks, it ranks candidates by how well they continue the session.
+
+Training runs on a GPU; the prepared arrays need a few GB of disk. Nothing here
+runs on a small box.
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv/bin/python numpy pyarrow
+```
+
+| variable | default | what it is |
+|---|---|---|
+| `SPICA_WORK` | `./work` | scratch root; git-ignored |
+| `SPICA_RAW` | `$SPICA_WORK/data` | the published parquet |
+| `SPICA_PREP` | `$SPICA_WORK/prep` | prepared arrays |
+| `SPICA_RUNS` | `$SPICA_WORK/runs` | checkpoints and results |
+
+Point `SPICA_WORK` somewhere with room for a few GB.
+
+## Data
+
+Input is the published dataset (`rxavier/spica`, revision `v2`): per row a
+context of up to six tracks and the positive next track, plus `tracks.parquet`
+holding the catalogue with 71 AcousticBrainz dims per track.
+
+The dataset carries **no negatives**. Mining them is the trainer's job, so the
+data stays a description of what was played rather than a sampling policy.
+
+```sh
+python -m train.data.prepare --data-dir $SPICA_RAW --prep-dir $SPICA_PREP
+python -m train.data.splits  --prep $SPICA_PREP
+```
+
+`prepare` decodes the parquet into memmapped arrays — context and positive, the
+catalogue pool, artist/genre vocabularies — in about 13 seconds for the full
+dataset (3.7 GB). `splits` adds the cold-start mask, the unseen-track mask and
+the artist→OOV remap. Both are disposable: delete and rebuild.
+
+Reading parquet per training item is not an option: a random row costs ~109 ms
+because a row group must be decoded, against 0.011 ms for a memmap slice. The
+cache is what makes a shuffled DataLoader possible.
+
+## Training
+
+```sh
+python -m train.train --name main --sources kexp deezer \
+    --ab-jitter 0.02 --ab-dropout 0.05
+```
+
+One objective: **in-batch negatives**. Each context in a batch is scored against
+every positive in that batch, so all candidates are real next-tracks and a
+candidate-only prior (popularity, typicality) buys nothing.
+
+Three guards stop a candidate being labelled negative when it is a real answer:
+
+| guard | why |
+|---|---|
+| drop the row's own positive, keep one copy of each duplicate | a duplicate column turns a correct answer into a miss |
+| drop candidates that followed the row's anchor within 6 positions in any training row | a set can run Z → A → C → F, so C is a plausible answer for a set ending in A |
+| drop candidates at AB cosine > `--min-neg-cos` (0.90) to the context mean or the anchor | otherwise the model can learn "less similar is better", inverting the signal it should learn |
+
+All three are correctness, not accuracy: measured on KEXP rows they mask 0.003% (own positive), 0.3% (duplicates),
+0.065% (successor) and ~4.7% (similarity), and turning the similarity guard off
+changes test R@1 by less than the noise (.0171 vs .0167). They matter for small
+libraries, where anchors and tracks repeat far more than in a radio catalogue.
+
+Model: shared track encoder (AB 71 → MLP, artist embedding 64d with OOV id 0,
+year scalar, genre multi-hot) → context transformer (2 layers) → candidate
+cross-attention → score MLP. ~2.1M parameters; ~20 s/epoch on a 3090.
+
+| flag | effect |
+|---|---|
+| `--sources` | restrict training rows; `kexp deezer` is the recommended mix |
+| `--ab-jitter`, `--ab-dropout` | perturb acoustic features; robustness to feature drift |
+| `--ipw-beta` | weight rows by `1/plays**beta`; flattens the popularity prior |
+| `--artist-dropout` | replace artist ids with OOV during training |
+| `--artist-remap` | map held-out artists to OOV, for honest cold-start runs |
+| `--min-neg-cos` | the similarity guard above |
+| `--no-context-mean` | zero the pooled context: a true context-free null test |
+
+Architecture hyperparameters live in one frozen `ModelConfig`
+(`train/config.py`); the CLI overrides them, and its defaults are read from it.
+
+## Evaluation
+
+Ranking against a handful of hand-built negatives is dominated by a
+candidate-only prior — a "typical" track beats a deliberately odd one by default,
+and a model can win without consulting the context. Everything is measured
+instead against **pooled candidates**: 256 positives drawn from other rows of the
+same source, plus the true one.
+
+```sh
+python -m train.run_baselines --keys 256     # chance, popularity, AB cosine
+```
+
+Test split, 257 candidates, chance 0.0039:
+
+| | R@1 |
+|---|---:|
+| popularity | .0087 |
+| AB cosine to the context mean | .0115 |
+| model — KEXP | **.0506** |
+| model — Deezer | **.0466** |
+| model — The Current (never trained on) | .0064 |
+| model — unseen-track subset | .0584 |
+| model — cold-start (positive's artist held out) | .0131 |
+
+So the model is ~4.4× AB cosine on KEXP. Context length is worth reading
+carefully: `ctx_len` correlates with source (KEXP's contexts break at missing
+features, The Current's run long), so comparisons across those buckets confound
+source with context.
+
+A null test confirms the metric behaves: with the pooled context zeroed the model
+scores 0.0042 against 0.0039 chance, while the full model scores 0.0253 in the
+earlier build.
+
+## The Current: in the dataset, poor generalisation, best excluded
+
+**The Current is part of the published dataset** — 799k of 1.06M training rows
+(76%), and 113k of 150k test rows. Its test positives overlap training at 99.4%
+only because the station rotates 28k distinct tracks with 270 artists covering
+half its plays. That is rotation, not leakage.
+
+It still measures poorly as a training source. Pooled evaluation, test:
+
+| trained on | KEXP | Deezer | The Current |
+|---|---:|---:|---:|
+| KEXP + Deezer | **.0707** | **.0529** | .0137 |
+| all three | .0550 | .0309 | **.0489** |
+
+Including it buys its own rows — the ones it can re-identify — and costs 22% on
+KEXP, 42% on Deezer and 18% on unseen tracks. A model trained on The Current
+alone also transfers badly: .168 on Deezer against .326 for a KEXP-trained model.
+The diverse source teaches something portable; the rotation teaches scheduling.
+
+**Recommendation: exclude The Current from training (`--sources kexp deezer`)
+and keep it as an out-of-domain evaluation set.** If AAA-radio-style sequencing
+is the target, include it — but do not read its own metrics as generalisation.
+
+## Serving two round types
+
+Spica offers candidates in directions (`continue`, `single_axis`, `contrast`,
+`closing`, `familiar`), built from EffNet + DSP. Its `continue` group gates on
+energy (±0.2), tempo (±20 bpm) and Camelot key (±2).
+
+Reconstructed from AB lowlevel on KEXP rows: **87.1% of actual transitions fail
+that gate** — real programming moves far more than it continues. Of the moves,
+62% change tempo by >20 bpm, 44% change energy by >0.2, 18% differ only in key.
+
+Consequences measured on KEXP test rows (k=6, chance .167):
+
+| group | AB cosine | model |
+|---|---:|---:|
+| continue-shaped (candidates that pass the gate) | .226 | **.517** |
+| move-shaped (candidates that fail it) | .169 (chance) | **.471** |
+
+Cosine has no signal on moves at all — a deliberate turn is neither the closest
+nor the furthest track — so ranking a switch group is where the ranker adds most.
+The gate reconstruction is approximate (energy is normalised loudness here, not
+Spica's classifier energy), so treat the 87% as indicative.
+
+## Feature contract and drift
+
+The 71 dims are AcousticBrainz high-level classifier probabilities
+(`highlevel.<classifier>.all.<class>`), produced by Essentia plus Gaia's SVM chain.
+
+Reproducing them locally is solved: Lempi's `tools/` (Vipunen, AGPL, Essentia)
+runs AcousticBrainz's own static extractor and reimplements the Gaia transform
+chain against AB's published models — all 18 classifiers within **max error
+0.0072**. The remaining difference is audio encoding, and AB does not agree with
+itself there: r ≈ 0.82 across multi-submission recordings, per-classifier MAE
+0.038–0.107.
+
+So: compute features **uniformly locally** for a library (mixing AB-sourced and
+local vectors costs ~8 points of retrieval, all-local ~1), and train with jitter
+matched to that MAE, since the model is trained on AB vectors and infers on local
+ones. 27 s/track means recomputing the 452k training tracks is infeasible
+(~3,400 CPU-hours).
+
+`train.export` writes `ranker.ts.pt` (TorchScript, parity-checked), `vocab.json`
+(feature names in order, artist and genre vocabularies, year normalisation,
+schema version) and `artifact.json` (shapes). Artist names normalise as
+`lowercase → [^a-z0-9]+ to space → strip`, anything absent becomes id 0.
+
+## Known limitations
+
+- Pooled candidates are sampled with replacement, so a popular positive can be
+  duplicated among them; ties count against the model.
+- ~3.5% of test rows share their exact `(prev, next)` transition with another
+  split (repeated airplay). Sequence-level splitting cannot prevent that.
+- The transformer contributes ~13% over a mean-context model in one measurement
+  taken on the previous build; it has not been re-measured on `v2`.
+- Only ~222k MBIDs have AB vectors; anything else needs local extraction.
+- Genre is capped at the 512 most-played genres; a track's remaining tags are
+  recorded only as an "other" flag.

@@ -1,0 +1,122 @@
+"""Dataset and catalogue access over the memmapped arrays from ``prepare``."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+from .. import config
+from ..config import GENRE_DIM
+
+
+def load_meta(prep: Path | None = None) -> dict:
+    """Prepared metadata, refused if it was built for a different feature schema."""
+    path = (prep or config.PREP) / "meta.json"
+    meta = json.loads(path.read_text())
+    found = meta.get("schema_version")
+    if found != config.SCHEMA_VERSION:
+        raise SystemExit(
+            f"{path} was built for schema {found!r}, this code expects "
+            f"{config.SCHEMA_VERSION!r}; rebuild it with train.data.prepare"
+        )
+    return meta
+
+
+def unpack_genre(bitmap: np.ndarray) -> np.ndarray:
+    """[..., GENRE_STRIDE] uint8 -> [..., N_GENRES + 2] float32."""
+    shape = bitmap.shape[:-1]
+    bits = np.unpackbits(bitmap[..., : config.GENRE_BYTES], axis=-1, bitorder="little")
+    flags = bitmap[..., config.GENRE_FLAG]
+    has = (flags & config.GENRE_FLAG_HAS > 0).astype(np.uint8)
+    other = (flags & config.GENRE_FLAG_OTHER > 0).astype(np.uint8)
+    out = np.concatenate([bits, has[..., None], other[..., None]], axis=-1)
+    return out.reshape(shape + (GENRE_DIM,)).astype(np.float32)
+
+
+class SplitData(Dataset):
+    """One row = up to six context tracks and the positive next track."""
+
+    def __init__(self, split: str, prep: Path | None = None, artist_remap: bool = False):
+        self.split = split
+        self.dir = (prep or config.PREP) / "splits" / split
+        self.meta = load_meta(prep)
+        self.year_mean = float(self.meta["year_mean"])
+        self.year_std = float(self.meta["year_std"])
+        self.ctx_ab = np.load(self.dir / "ctx_ab.f32.npy", mmap_mode="r")
+        self.ctx_artist = np.load(self.dir / "ctx_artist.i32.npy", mmap_mode="r")
+        self.ctx_year = np.load(self.dir / "ctx_year.i16.npy", mmap_mode="r")
+        self.ctx_genre = np.load(self.dir / "ctx_genre.u8.npy", mmap_mode="r")
+        self.ctx_len = np.load(self.dir / "ctx_len.u8.npy", mmap_mode="r")
+        self.ctx_pool = np.load(self.dir / "ctx_pool.i32.npy", mmap_mode="r")
+        self.pos_ab = np.load(self.dir / "pos_ab.f32.npy", mmap_mode="r")
+        self.pos_artist = np.load(self.dir / "pos_artist.i32.npy", mmap_mode="r")
+        self.pos_year = np.load(self.dir / "pos_year.i16.npy", mmap_mode="r")
+        self.pos_genre = np.load(self.dir / "pos_genre.u8.npy", mmap_mode="r")
+        self.pos_pool = np.load(self.dir / "pos_pool.i32.npy", mmap_mode="r")
+        self.source = np.load(self.dir / "source.u8.npy", mmap_mode="r")
+        # Cold-start runs map held-out artists to OOV in training as well.
+        self.artist_remap = None
+        if artist_remap:
+            path = (prep or config.PREP) / "artist_remap.i32.npy"
+            if not path.exists():
+                raise FileNotFoundError(f"{path} missing; run train.data.splits first")
+            self.artist_remap = np.load(path)
+
+    def __len__(self) -> int:
+        return len(self.ctx_len)
+
+    def __getitem__(self, i: int) -> dict:
+        ctx_artist = np.array(self.ctx_artist[i], dtype=np.int64)
+        pos_artist = int(self.pos_artist[i])
+        if self.artist_remap is not None:
+            ctx_artist = self.artist_remap[ctx_artist]
+            pos_artist = int(self.artist_remap[pos_artist])
+        n = int(self.ctx_len[i])
+        return {
+            "ctx_ab": torch.from_numpy(np.array(self.ctx_ab[i])),
+            "ctx_artist": torch.from_numpy(ctx_artist),
+            "ctx_year": torch.from_numpy(
+                (np.array(self.ctx_year[i], dtype=np.float32) - self.year_mean) / self.year_std
+            ),
+            "ctx_genre": torch.from_numpy(unpack_genre(np.array(self.ctx_genre[i]))),
+            "ctx_len": torch.tensor(n, dtype=torch.long),
+            "pos_ab": torch.from_numpy(np.array(self.pos_ab[i])),
+            "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
+            "pos_year": torch.tensor(
+                (float(self.pos_year[i]) - self.year_mean) / self.year_std, dtype=torch.float32
+            ),
+            "pos_genre": torch.from_numpy(unpack_genre(np.array(self.pos_genre[i]))),
+            "pos_pool": torch.tensor(int(self.pos_pool[i]), dtype=torch.long),
+            "anchor": torch.tensor(int(self.ctx_pool[i, max(n - 1, 0)]), dtype=torch.long),
+            "source": torch.tensor(int(self.source[i]), dtype=torch.long),
+        }
+
+
+class PoolData:
+    """The catalogue, used to draw pooled candidates for evaluation."""
+
+    def __init__(self, prep: Path | None = None):
+        path = (prep or config.PREP) / "pool"
+        self.ab = np.load(path / "ab.f32.npy", mmap_mode="r")
+        self.artist = np.load(path / "artist.i32.npy", mmap_mode="r")
+        self.year = np.load(path / "year.i16.npy", mmap_mode="r")
+        self.genre = np.load(path / "genre.u8.npy", mmap_mode="r")
+        self.meta = load_meta(prep)
+        self.year_mean = float(self.meta["year_mean"])
+        self.year_std = float(self.meta["year_std"])
+
+    def __len__(self) -> int:
+        return len(self.artist)
+
+    def batch(self, idx: np.ndarray) -> dict:
+        year = (self.year[idx].astype(np.float32) - self.year_mean) / self.year_std
+        return {
+            "ab": torch.from_numpy(np.array(self.ab[idx])),
+            "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),
+            "year": torch.from_numpy(year),
+            "genre": torch.from_numpy(unpack_genre(np.array(self.genre[idx]))),
+        }

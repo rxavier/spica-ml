@@ -17,7 +17,7 @@ def run():
     fill_years.run()
     build_features.run()
     context_features.run(
-        6, 15, 42, str(config.FEATURE_DATASET), str(config.FEATURE_DATASET / "context"), 20000
+        6, 42, str(config.FEATURE_DATASET), str(config.FEATURE_DATASET / "context"), 20000
     )
     print("build_all complete")
 

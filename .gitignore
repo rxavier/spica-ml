@@ -9,3 +9,5 @@ __pycache__/
 *.pyc
 .env
 .spotify-token.json
+# training scratch (SPICA_WORK default)
+work/

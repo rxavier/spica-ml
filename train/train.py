@@ -1,0 +1,306 @@
+"""Train the next-track ranker with in-batch negatives.
+
+Each context in a batch is scored against every positive in that batch. A
+candidate is masked out when it is the row's own positive, a duplicate column, a
+recorded successor of the row's anchor (so a real answer is never called wrong),
+or acoustically indistinguishable from the context / anchor.
+
+Example::
+
+    python -m train.train --name main --epochs 10 --ipw-beta 0.5 \\
+        --sources kexp deezer --ab-jitter 0.02
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+
+import numpy as np
+import torch
+from torch.utils.data import DataLoader
+
+from . import config
+from . import eval as evaluate
+from .config import ModelConfig
+from .data.dataset import SplitData, load_meta
+from .models.ranker import Ranker
+
+
+def model_config(args) -> ModelConfig:
+    return ModelConfig(
+        d_model=args.d_model,
+        hidden=args.hidden,
+        artist_dim=args.artist_dim,
+        dropout=args.dropout,
+        nhead=args.nhead,
+        layers=args.layers,
+        ff=args.ff,
+        use_ab=not args.no_ab,
+        use_artist=not args.no_artist,
+        use_year=not args.no_year,
+        use_genre=not args.no_genre,
+        use_context=not args.no_context,
+        use_cross=not args.no_cross,
+        use_summary=not getattr(args, "no_context_mean", False),
+    )
+
+
+def build_model(args, meta: dict) -> Ranker:
+    return Ranker(model_config(args), meta["n_artists"], config.N_CTX)
+
+
+def successor_index(data: SplitData) -> tuple[np.ndarray, int]:
+    """Sorted ``track * n_pool + later_track`` keys, window = the context length.
+
+    A set can run Z -> A -> C -> F, so C is a plausible continuation of a set
+    ending in A even though it was not the immediate next track. Every row's
+    context is the up-to-6 tracks preceding its positive, so each ``ctx[j] -> pos``
+    pair records "pos followed ctx[j] within 6 steps".
+    """
+    ctx_len = np.asarray(data.ctx_len)
+    ctx_pool = np.asarray(data.ctx_pool)
+    pos = np.asarray(data.pos_pool).astype(np.int64)
+    n_pool = int(ctx_pool.max()) + 2
+    parts = []
+    for j in range(config.N_CTX):
+        keep = ctx_len > j
+        parts.append(ctx_pool[keep, j].astype(np.int64) * n_pool + pos[keep])
+    return np.unique(np.concatenate(parts)), n_pool
+
+
+def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device: str,
+                    index: tuple[np.ndarray, int] | None,
+                    min_cos: float) -> torch.Tensor:
+    """Boolean keep-mask for the [B, B] score matrix."""
+    rows = ids.shape[0]
+    idx = torch.arange(rows, device=device)
+    eye = idx[None, :] == idx[:, None]          # the row's own positive: never masked
+    eq = ids[:, None] == ids[None, :]
+    first_column = ~(eq & (idx[None, :] < idx[:, None])).any(dim=0)
+    # Same anchor: what followed this record once is a valid answer for the other.
+    same_anchor = anchor[:, None] == anchor[None, :]
+    keep = eye | (~eq & ~same_anchor & first_column[None, :])
+
+    if index is not None:
+        keys, n_pool = index
+        a = anchor.cpu().numpy().astype(np.int64)
+        c = ids.cpu().numpy().astype(np.int64)
+        q = a[:, None] * n_pool + c[None, :]
+        j = np.clip(np.searchsorted(keys, q), 0, len(keys) - 1)
+        recorded = torch.from_numpy(keys[j] == q).to(device)
+        keep = keep & ~(recorded & ~eye)
+
+    if min_cos > 0:
+        cand = batch["pos_ab"].to(device)
+        ctx = batch["ctx_ab"].to(device)
+        clen = batch["ctx_len"].to(device)
+        m = (torch.arange(config.N_CTX, device=device)[None, :] < clen[:, None]).to(ctx.dtype)
+        mean = (ctx * m[..., None]).sum(1) / m.sum(1, keepdim=True).clamp(min=1)
+        anchor_vec = ctx[torch.arange(rows, device=device), (clen - 1).clamp(min=0)]
+        unit = torch.nn.functional.normalize
+        c = unit(cand, dim=-1)
+        too_close = (c @ unit(mean, dim=-1).T) > min_cos
+        too_close |= (c @ unit(anchor_vec, dim=-1).T) > min_cos
+        keep = keep & ~(too_close & ~eye)
+    return keep
+
+
+def forward_inbatch(model: Ranker, batch: dict, device: str,
+                    index: tuple[np.ndarray, int] | None = None,
+                    min_cos: float = 0.0) -> torch.Tensor:
+    mask = torch.arange(config.N_CTX, device=device)[None, :] < batch["ctx_len"][:, None].to(device)
+    ctx, summary = model.encode_context(
+        batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
+        batch["ctx_year"].to(device), batch["ctx_genre"].to(device), mask,
+    )
+    cand = model.encode_tracks(
+        batch["pos_ab"].to(device), batch["pos_artist"].to(device),
+        batch["pos_year"].to(device), batch["pos_genre"].to(device),
+    )
+    rows = cand.shape[0]
+    logits = model.score_embeddings(ctx, summary, cand.unsqueeze(0).expand(rows, rows, -1), mask)
+    keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
+                           device, index, min_cos)
+    return logits.masked_fill(~keep, float("-inf"))
+
+
+def augment_ab(x: torch.Tensor, jitter: float, dropout: float) -> torch.Tensor:
+    if jitter > 0:
+        x = (x + torch.randn_like(x) * jitter).clamp_(0.0, 1.0)
+    if dropout > 0:
+        x = x.masked_fill(torch.rand(x.shape) < dropout, 0.0)
+    return x
+
+
+def drop_artist(ids: torch.Tensor, p: float) -> torch.Tensor:
+    return torch.where(torch.rand(ids.shape) < p, torch.zeros_like(ids), ids)
+
+
+def inverse_propensity(data: SplitData, beta: float) -> np.ndarray | None:
+    """Weight rows by 1/plays**beta, capped so the sampler cannot collapse."""
+    if not beta:
+        return None
+    pos = np.asarray(data.pos_pool)
+    counts = np.bincount(pos[pos >= 0], minlength=int(pos.max()) + 1).astype(np.float64)
+    plays = counts[np.maximum(pos, 0)]
+    weights = (1.0 / np.maximum(plays, 1.0)) ** beta
+    weights /= weights.mean()
+    return weights
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", default="main")
+    ap.add_argument("--epochs", type=int, default=10)
+    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--weight-decay", type=float, default=0.01)
+    ap.add_argument("--warmup", type=int, default=400)
+    defaults = ModelConfig()
+    ap.add_argument("--d-model", type=int, default=defaults.d_model)
+    ap.add_argument("--hidden", type=int, default=defaults.hidden)
+    ap.add_argument("--artist-dim", type=int, default=defaults.artist_dim)
+    ap.add_argument("--nhead", type=int, default=defaults.nhead)
+    ap.add_argument("--layers", type=int, default=defaults.layers)
+    ap.add_argument("--ff", type=int, default=defaults.ff)
+    ap.add_argument("--dropout", type=float, default=defaults.dropout)
+    ap.add_argument("--no-ab", action="store_true")
+    ap.add_argument("--no-artist", action="store_true")
+    ap.add_argument("--no-year", action="store_true")
+    ap.add_argument("--no-genre", action="store_true")
+    ap.add_argument("--no-context", action="store_true")
+    ap.add_argument("--no-cross", action="store_true")
+    ap.add_argument("--no-context-mean", action="store_true",
+                    help="zero the pooled context: a true context-free null test")
+    ap.add_argument("--sources", nargs="*", default=None)
+    ap.add_argument("--ipw-beta", type=float, default=0.0)
+    ap.add_argument("--ab-jitter", type=float, default=0.0)
+    ap.add_argument("--ab-dropout", type=float, default=0.0)
+    ap.add_argument("--artist-dropout", type=float, default=0.0)
+    ap.add_argument("--artist-remap", action="store_true")
+    ap.add_argument("--min-neg-cos", type=float, default=0.90,
+                    help="drop candidates this close to the context or anchor")
+    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--patience", type=int, default=3)
+    ap.add_argument("--max-batches", type=int, default=0)
+    ap.add_argument("--eval-rows", type=int, default=20000,
+                    help="rows used for per-epoch model selection")
+    ap.add_argument("--pooled-k", type=int, default=256,
+                    help="pooled candidates for the final report")
+    ap.add_argument("--device", default="cuda")
+    args = ap.parse_args()
+
+    run = config.run_dir(args.name)
+    (run / "args.json").write_text(json.dumps(vars(args), indent=1))
+    meta = load_meta()
+
+    torch.manual_seed(0)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    model = build_model(args, meta).to(args.device)
+    print(f"parameters: {sum(p.numel() for p in model.parameters()):,}", flush=True)
+
+    train_ds = SplitData("train", artist_remap=args.artist_remap)
+    index = successor_index(train_ds)
+    print(f"successor index (window <= {config.N_CTX}): {len(index[0]):,} pairs", flush=True)
+
+    sampler, indices = None, None
+    if args.sources:
+        names = meta["pool"]["sources"]
+        codes = [names.index(n) for n in args.sources]
+        indices = np.flatnonzero(np.isin(np.asarray(train_ds.source), codes))
+        print(f"training on {args.sources}: {len(indices):,} rows", flush=True)
+    weights = inverse_propensity(train_ds, args.ipw_beta)
+    subset = indices if indices is not None else np.arange(len(train_ds))
+    if weights is not None:
+        w = weights[subset]
+        sampler = torch.utils.data.WeightedRandomSampler(
+            torch.as_tensor(w, dtype=torch.double), num_samples=len(w), replacement=True
+        )
+        ess = float(w.sum() ** 2 / (w ** 2).sum())
+        print(f"IPW beta={args.ipw_beta}: ESS {ess:.0f} rows ({ess / len(w):.1%})", flush=True)
+        loader_ds = torch.utils.data.Subset(train_ds, subset)
+        loader_shuffle = False
+    else:
+        loader_ds = torch.utils.data.Subset(train_ds, subset) if indices is not None else train_ds
+        loader_shuffle = True
+
+    train_loader = DataLoader(
+        loader_ds, batch_size=args.batch_size, shuffle=loader_shuffle, sampler=sampler,
+        num_workers=args.workers, drop_last=True, persistent_workers=args.workers > 0,
+    )
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    total = len(train_loader) * args.epochs
+    warmup = min(args.warmup, total)
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min((s + 1) / warmup,
+                           0.5 * (1 + np.cos(np.pi * min(max(s - warmup, 0) / max(total - warmup, 1), 1.0))))
+    )
+
+    log = (run / "log.jsonl").open("a")
+    best, stale, step = -1.0, 0, 0
+    for epoch in range(args.epochs):
+        model.train()
+        started, running = time.time(), 0.0
+        for i, batch in enumerate(train_loader):
+            if args.artist_dropout > 0:
+                batch["ctx_artist"] = drop_artist(batch["ctx_artist"], args.artist_dropout)
+                batch["pos_artist"] = drop_artist(batch["pos_artist"], args.artist_dropout)
+            if args.ab_jitter > 0 or args.ab_dropout > 0:
+                batch["ctx_ab"] = augment_ab(batch["ctx_ab"], args.ab_jitter, args.ab_dropout)
+                batch["pos_ab"] = augment_ab(batch["pos_ab"], args.ab_jitter, args.ab_dropout)
+            logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos)
+            loss = torch.nn.functional.cross_entropy(
+                logits.float(), torch.arange(logits.shape[0], device=logits.device)
+            )
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            sched.step()
+            step += 1
+            running += float(loss.detach())
+            if (i + 1) % 50 == 0:
+                print(f"  step {i + 1}/{len(train_loader)} loss {running / 50:.4f}", flush=True)
+                running = 0.0
+            if args.max_batches and i + 1 >= args.max_batches:
+                break
+        secs = time.time() - started
+
+        del batch
+        val = evaluate.pooled_evaluate(
+            model, "val", keys=args.pooled_k, device=args.device, name=args.name,
+            limit=args.eval_rows,
+        )
+        score = val["overall"]["r@1"]
+        print(f"epoch {epoch + 1}: {secs:.1f}s val r@1 {score:.4f} "
+              f"ndcg@10 {val['overall']['ndcg@10']:.4f}", flush=True)
+        log.write(json.dumps({"epoch": epoch + 1, "step": step, "val": val}) + "\n")
+        log.flush()
+        if score > best:
+            best, stale = score, 0
+            torch.save({"model": model.state_dict(), "args": vars(args), "meta": meta},
+                       run / "best.pt")
+            print("  saved best", flush=True)
+        else:
+            stale += 1
+            if stale >= args.patience:
+                print("early stop", flush=True)
+                break
+
+    ckpt = torch.load(run / "best.pt", map_location=args.device, weights_only=False)
+    model.load_state_dict(ckpt["model"])
+    results = []
+    for split in ("val", "test"):
+        results.append(evaluate.pooled_evaluate(
+            model, split, keys=args.pooled_k, device=args.device, name=args.name
+        ))
+        r = results[-1]["overall"]
+        print(f"{split}: r@1 {r['r@1']:.4f} ndcg@10 {r['ndcg@10']:.4f}", flush=True)
+    (run / "results.json").write_text(json.dumps(results, indent=1))
+    print(f"best val r@1: {best:.4f} -> {run}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

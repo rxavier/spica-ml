@@ -131,12 +131,22 @@ AcousticBrainz API/data
 
 - Producer: `spica_transitions.dataset.context_features`
 - Input: feature tracks/transitions
-- Output: context groups with 1 positive + 15 negatives
+- Output: context groups with 1 positive and up to 6 prior plays; negatives are **not** materialised
 - Context: max 6, min 1.
-- All 16 tracks require non-empty artist/title, MB year, and 71 AB dims.
+- Context and positive tracks require non-empty artist/title, MB year, and 71 AB dims.
 - Genre is optional.
 - Splits: sequence-level hash, 70/20/10.
-- Negative types: random, same_artist, same_genre, genre_leap.
+- `build_features` assigns this split and **overwrites** the year-based split that
+  `build_dataset` writes into `raw/transitions.parquet` (KEXP by release year, The
+  Current by airplay year, Deezer by playlist hash). The raw splits are superseded
+  and must not be read as the training split. Sequences are additionally broken
+  where a track lacks AB features, so feature-split sequence ids carry a run
+  suffix (`<sequence>:<run>`).
+- Negatives: none. Mining is the trainer's responsibility. The previous revision
+  shipped 15 per row, sampled uniformly over distinct tracks (while positives are
+  frequency-weighted) with the hard types taken as the *farthest* tracks in
+  standardised AB space — both of which let a model win without using the context.
+  Recommended: in-batch sampling, or frequency-matched draws from `tracks.parquet`.
 
 Counts:
 
