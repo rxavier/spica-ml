@@ -1,11 +1,12 @@
 """Cached full AB low-level JSON fetch for dataset MBIDs."""
 from __future__ import annotations
+from .. import config
 import argparse, asyncio, json, sqlite3, time
 from pathlib import Path
 import httpx, polars as pl
 
 from ..paths import ROOT
-DB=ROOT/'data/ab/lowlevel_cache.sqlite'
+DB=config.AB_DIR/'lowlevel_cache.sqlite'
 API='https://acousticbrainz.org/api/v1/low-level'
 UA={'User-Agent':'spica-transitions/0.1 (local research)'}
 BATCH=25
@@ -17,7 +18,7 @@ def connect():
     c.commit(); return c
 
 def wanted():
-    tk=pl.read_parquet(ROOT/'data/mbid_transitions/tracks.parquet')
+    tk=pl.read_parquet(config.FINAL_DATASET/'tracks.parquet')
     return sorted({m for m in tk['mbid'].to_list() if m})
 
 async def fetch(ids, concurrency=8):

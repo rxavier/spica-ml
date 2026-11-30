@@ -1,5 +1,6 @@
 """Build the combined KEXP + Deezer + The Current source-keyed dataset."""
 from __future__ import annotations
+from .. import config
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
@@ -8,13 +9,13 @@ import polars as pl
 from ..common import genres_for, k, split_hash
 
 from ..paths import ROOT
-OUT=ROOT/'data/final_v3'
+OUT=config.FINAL_DATASET
 
 def run():
     OUT.mkdir(parents=True,exist_ok=True)
     tracks={}; trans=[]
     # KEXP
-    c=sqlite3.connect(f'file:{ROOT/"data/kexp.sqlite"}?mode=ro',uri=True); c.row_factory=sqlite3.Row
+    c=sqlite3.connect(f'file:{config.KEXP_DB}?mode=ro',uri=True); c.row_factory=sqlite3.Row
     rows=c.execute("select id,airdate,airdate_ts,show_id,song,artist,album,recording_id,release_date,artist_ids from plays where is_music=1 and song is not null and artist is not null order by show_id,airdate_ts").fetchall()
     seq=[]; last_show=None; last_ts=None; run_no=0
     def flush_kexp(run,run_no):
@@ -35,7 +36,7 @@ def run():
         last_show,last_ts=r['show_id'],r['airdate_ts']
     flush_kexp(seq,run_no)
     # Deezer only
-    rows=pl.read_parquet(ROOT/'data/deezer/tracks.parquet').sort(['playlist_id','position']).iter_rows(named=True)
+    rows=pl.read_parquet(config.DEEZER_DIR/'tracks.parquet').sort(['playlist_id','position']).iter_rows(named=True)
     bypl=defaultdict(list)
     for r in rows: bypl[r['playlist_id']].append(r)
     for pid,items in bypl.items():
@@ -52,8 +53,8 @@ def run():
             a,b=run[i-1],run[i]
             trans.append({'source':src,'sequence_id':seqid,'position':i,'prev_id':a['_key'],'next_id':b['_key'],'same_artist':k(a['artist'])==k(b['artist']),'split':sp})
     # The Current
-    ct=pl.read_parquet(ROOT/'data/thecurrent/transitions.parquet')
-    ck=pl.read_parquet(ROOT/'data/thecurrent/tracks.parquet')
+    ct=pl.read_parquet(config.THECURRENT_DIR/'transitions.parquet')
+    ck=pl.read_parquet(config.THECURRENT_DIR/'tracks.parquet')
     for r in ck.iter_rows(named=True):
         gs,how=genres_for(r['artist'],r['mbid'],None)
         tracks[r['id']]={'id':r['id'],'source':'thecurrent','artist':r['artist'],'title':r['title'],

@@ -1,14 +1,15 @@
 """Build recording -> earliest official release year from the MB core dump."""
 from __future__ import annotations
+from .. import config
 import subprocess
 from pathlib import Path
 import duckdb
 
 from ..paths import ROOT
-ARCHIVE=Path('/media/tmp/spica-transition-dumps/mb/mbdump.tar.bz2')
-DUMP=Path('/media/tmp/spica-transition-dumps/mb/mbdump')
-SIMPLE=ROOT/'data/mb/simple'
-OUT=ROOT/'data/mb/recording_years.parquet'
+ARCHIVE=config.DUMP_DIR/'mb/mbdump.tar.bz2'
+DUMP=config.DUMP_DIR/'mb/mbdump'
+SIMPLE=config.MB_DIR/'simple'
+OUT=config.MB_DIR/'recording_years.parquet'
 
 FIELDS={'release':[1,2,3,4,5,6],'release_country':[1,2,3,4,5],'medium':[1,2],'track':[1,3,4],'recording':[1,2],'release_status':[1,2],'release_group':[1,2,3,4,5]}
 SCHEMAS={
@@ -36,11 +37,11 @@ def cut():
 def run():
     extract(); cut()
     con=duckdb.connect(); con.execute("SET memory_limit='8GB'")
-    con.execute(f"SET temp_directory='{ROOT/'data/mb/tmp'}'")
+    con.execute(f"SET temp_directory='{config.MB_DIR/'tmp'}'")
     for t,s in SCHEMAS.items():
         cols=', '.join(f"'{k}': '{v}'" for k,v in s.items())
         con.execute(f"CREATE TABLE {t} AS SELECT * FROM read_csv('{SIMPLE/(t+'_years.tsv')}',delim='\\t',header=false,quote='',escape='',nullstr='\\N',columns={{{cols}}})")
-    con.execute("""
+    con.execute(f"""
     COPY (
       SELECT rec.gid mbid, min(rc.date_year) AS "year"
       FROM release rel
@@ -51,8 +52,8 @@ def run():
       JOIN recording rec ON rec.id=tr.recording
       WHERE rc.date_year BETWEEN 1900 AND 2026
       GROUP BY rec.gid
-    ) TO 'data/mb/recording_years.parquet' (FORMAT PARQUET)
+    ) TO '{OUT}' (FORMAT PARQUET)
     """)
-    print('rows',con.execute("SELECT count(*) FROM read_parquet('data/mb/recording_years.parquet')").fetchone()[0])
+    print('rows',con.execute(f"SELECT count(*) FROM read_parquet('{OUT}')").fetchone()[0])
 
 if __name__=='__main__': run()

@@ -15,8 +15,12 @@ from datetime import datetime
 
 import httpx
 
-from .. import config
 from . import store
+
+API = "https://api.kexp.org/v2/plays/"
+UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+PAGE = 100
+CONCURRENCY = 8
 
 INSERT_PLAY = """
 INSERT OR REPLACE INTO plays
@@ -72,7 +76,7 @@ async def _get_page(
         for attempt in range(4):
             try:
                 response = await client.get(
-                    config.KEXP_BASE, params={"limit": config.PAGE, "offset": offset}
+                    API, params={"limit": PAGE, "offset": offset}
                 )
                 if response.status_code == 429 or response.status_code >= 500:
                     error = f"HTTP {response.status_code}"
@@ -90,12 +94,12 @@ async def _get_page(
 async def fetch(start: int, end: int, concurrency: int) -> None:
     conn = store.connect()
     done = {row[0] for row in conn.execute("SELECT offset FROM raw_pages")}
-    offsets = [o for o in range(start, end + 1, config.PAGE) if o not in done]
+    offsets = [o for o in range(start, end + 1, PAGE) if o not in done]
     print(f"pages to fetch: {len(offsets):,} (already cached: {len(done):,})", flush=True)
 
     sem = asyncio.Semaphore(concurrency)
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    headers = {"User-Agent": config.KEXP_UA, "Accept": "application/json"}
+    headers = {"User-Agent": UA, "Accept": "application/json"}
     written = failed = 0
     async with httpx.AsyncClient(
         headers=headers, timeout=60.0, limits=limits, follow_redirects=True

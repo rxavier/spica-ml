@@ -1,15 +1,16 @@
 """Build canonical full-dump MusicBrainz genre tables."""
 from __future__ import annotations
+from .. import config
 import subprocess
 from pathlib import Path
 import duckdb
 
 from ..paths import ROOT
-ARCHIVE=Path('/media/tmp/spica-transition-dumps/mb/mbdump.tar.bz2')
-DERIVED=Path('/media/tmp/spica-transition-dumps/mb/mbdump-derived.tar.bz2')
-DUMP=Path('/media/tmp/spica-transition-dumps/mb/mbdump')
-SIMPLE=ROOT/'data/mb/simple'
-MB=ROOT/'data/mb'
+ARCHIVE=config.DUMP_DIR/'mb/mbdump.tar.bz2'
+DERIVED=config.DUMP_DIR/'mb/mbdump-derived.tar.bz2'
+DUMP=config.DUMP_DIR/'mb/mbdump'
+SIMPLE=config.MB_DIR/'simple'
+MB=config.MB_DIR
 
 FIELDS={
  'genre':[1,2,3],
@@ -52,7 +53,7 @@ def cut():
 def build():
     extract(); cut()
     con=duckdb.connect(); con.execute("SET memory_limit='8GB'")
-    con.execute(f"SET temp_directory='{ROOT/'data/mb/tmp'}'")
+    con.execute(f"SET temp_directory='{config.MB_DIR/'tmp'}'")
     for t,s in SCHEMAS.items():
         cols=', '.join(f"'{k}': '{v}'" for k,v in s.items())
         con.execute(f"CREATE TABLE {t} AS SELECT * FROM read_csv('{SIMPLE/(t+'.tsv')}',delim='\\t',header=false,quote='',escape='',nullstr='\\N',columns={{{cols}}})")
@@ -61,7 +62,7 @@ def build():
     SELECT t.id, lower(t.name) tag, g.name genre
     FROM tag t JOIN genre g ON lower(t.name)=lower(g.name)
     """)
-    con.execute("""
+    con.execute(f"""
     COPY (
       WITH ranked AS (
         SELECT r.gid mbid, tg.genre, rt.count,
@@ -72,9 +73,9 @@ def build():
       )
       SELECT mbid, list(genre) genres, sum(count) votes
       FROM ranked WHERE rn<=6 GROUP BY mbid
-    ) TO 'data/mb/recording_genres_full.parquet' (FORMAT PARQUET)
+    ) TO '{MB/'recording_genres_full.parquet'}' (FORMAT PARQUET)
     """)
-    con.execute("""
+    con.execute(f"""
     COPY (
       WITH ranked AS (
         SELECT a.gid mbid, a.name artist, tg.genre, atag.count,
@@ -85,9 +86,9 @@ def build():
       )
       SELECT mbid, artist, list(genre) genres, sum(count) votes
       FROM ranked WHERE rn<=6 GROUP BY mbid,artist
-    ) TO 'data/mb/artist_genres_full.parquet' (FORMAT PARQUET)
+    ) TO '{MB/'artist_genres_full.parquet'}' (FORMAT PARQUET)
     """)
-    con.execute("""
+    con.execute(f"""
     COPY (
       WITH ranked AS (
         SELECT aa.name artist, a.gid mbid, tg.genre, atag.count,
@@ -99,7 +100,7 @@ def build():
       )
       SELECT artist, mbid, list(genre) genres, sum(count) votes
       FROM ranked WHERE rn<=6 GROUP BY artist,mbid
-    ) TO 'data/mb/artist_genres_alias_full.parquet' (FORMAT PARQUET)
+    ) TO '{MB/'artist_genres_alias_full.parquet'}' (FORMAT PARQUET)
     """)
     for f in ('recording_genres_full','artist_genres_full','artist_genres_alias_full'):
         print(f,con.execute(f"SELECT count(*) FROM read_parquet('{MB/(f+'.parquet')}')").fetchone()[0],flush=True)

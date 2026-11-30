@@ -1,5 +1,6 @@
 """Rebuild source -> MBID -> features -> context -> manifest."""
 from __future__ import annotations
+from .. import config
 import shutil
 from pathlib import Path
 
@@ -10,10 +11,10 @@ from ..paths import ROOT
 def run():
     build_dataset.run()
     resolve_mbids.run()
-    shutil.copyfile(ROOT/'data/final_v3/tracks_resolved.parquet', ROOT/'data/final_v3/tracks.parquet')
+    shutil.copyfile(config.FINAL_DATASET/'tracks_resolved.parquet', config.FINAL_DATASET/'tracks.parquet')
     fill_years.run()
     build_features.run()
-    context_features.run(6,15,42,str(ROOT/'data/final_features_v3'),str(ROOT/'data/final_features_v3/context'),20000)
+    context_features.run(6,15,42,str(config.FEATURE_DATASET),str(config.FEATURE_DATASET/'context'),20000)
     print('build_all complete')
 
 if __name__=='__main__': run()

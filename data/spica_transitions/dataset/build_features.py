@@ -1,13 +1,14 @@
 """Build the v3 KEXP+Deezer+The Current feature dataset."""
 from __future__ import annotations
+from .. import config
 from collections import defaultdict
 from pathlib import Path
 import zlib
 import polars as pl
 
 from ..paths import ROOT
-SRC=ROOT/'data/final_v3'; OUT=ROOT/'data/final_features_v3'
-HL=ROOT/'data/ab/highlevel_full.parquet'
+SRC=config.FINAL_DATASET; OUT=config.FEATURE_DATASET
+HL=config.AB_DIR/'highlevel_full.parquet'
 def split_for(source,seq):
     h=zlib.crc32(f'{source}|{seq}'.encode())%10
     return 'train' if h<7 else ('val' if h<9 else 'test')

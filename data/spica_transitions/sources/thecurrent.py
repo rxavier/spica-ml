@@ -1,28 +1,21 @@
 """Ingest 89.3 The Current historical playlists and resolve recording MBIDs."""
 from __future__ import annotations
+from .. import config
 import re, zlib
 from pathlib import Path
 import polars as pl
 
 from ..paths import ROOT
-RAW=ROOT/'data/raw/thecurrent'
-OUT=ROOT/'data/thecurrent'
-MB=ROOT/'data/mb/mb_tracks.parquet'
-HL=ROOT/'data/ab/highlevel_full.parquet'
-RG=ROOT/'data/mb/release_group_tracks.parquet'
+RAW=config.DATA/'raw/thecurrent'
+OUT=config.THECURRENT_DIR
+HL=config.AB_DIR/'highlevel_full.parquet'
+RG=config.MB_DIR/'release_group_tracks.parquet'
 
 def norm(s): return re.sub(r'[^a-z0-9]+',' ',(s or '').lower()).strip()
 def key_for(song_id, artist, title): return f'thecurrent:{song_id}' if song_id else f'thecurrent:{zlib.crc32((norm(artist)+"|"+norm(title)).encode())}'
 
 def load_mb():
-    m=pl.read_parquet(MB,columns=['release_gid','mbid','title','artist'])
-    m=m.with_columns([pl.col('artist').map_elements(norm,return_dtype=pl.Utf8).alias('a'),
-                      pl.col('title').map_elements(norm,return_dtype=pl.Utf8).alias('t')])
     by_album={}; by_at={}
-    for r in m.select(['release_gid','t','mbid']).iter_rows(named=True):
-        if r['release_gid'] and r['t']: by_album.setdefault((r['release_gid'],r['t']),r['mbid'])
-    for r in m.select(['a','t','mbid']).iter_rows(named=True):
-        if r['a'] and r['t']: by_at.setdefault((r['a'],r['t']),r['mbid'])
     by_rg={}
     if RG.exists():
         g=pl.read_parquet(RG,columns=['release_group_gid','title','mbid'])

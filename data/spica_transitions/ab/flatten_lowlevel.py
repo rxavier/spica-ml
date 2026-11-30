@@ -1,13 +1,14 @@
 """Flatten the cached full AB low-level JSON into chunked Parquet."""
 from __future__ import annotations
+from .. import config
 import argparse, json, sqlite3
 from pathlib import Path
 import polars as pl
 
 from ..paths import ROOT
-DB=ROOT/'data/ab/lowlevel_cache.sqlite'
-PARTS=ROOT/'data/ab/lowlevel_flat'
-OUT=ROOT/'data/ab/lowlevel_full.parquet'
+DB=config.AB_DIR/'lowlevel_cache.sqlite'
+PARTS=config.AB_DIR/'lowlevel_flat'
+OUT=config.AB_DIR/'lowlevel_full.parquet'
 
 def flatten(obj, prefix=''):
     out={}

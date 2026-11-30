@@ -1,11 +1,12 @@
 """Cached AB high-level fetch for sequence MBIDs."""
 from __future__ import annotations
+from .. import config
 import argparse, asyncio, json, sqlite3, time
 from pathlib import Path
 import httpx, polars as pl
 
 from ..paths import ROOT
-DB=ROOT/'data/ab/highlevel_cache.sqlite'
+DB=config.AB_DIR/'highlevel_cache.sqlite'
 API='https://acousticbrainz.org/api/v1/high-level'
 UA={'User-Agent':'spica-transitions/0.1 (local research)'}
 BATCH=25
@@ -17,7 +18,7 @@ def connect():
     c.commit(); return c
 
 def wanted():
-    tk=pl.read_parquet(ROOT/'data/mbid_transitions/tracks.parquet')
+    tk=pl.read_parquet(config.FINAL_DATASET/'tracks.parquet')
     return sorted({m for m in tk['mbid'].to_list() if m})
 
 async def fetch(ids, concurrency=8):
@@ -79,7 +80,7 @@ def build():
             r[f'hl_{c}_{k}']=p.get(k)
         out.append(r)
     df=pl.DataFrame(out,infer_schema_length=None)
-    p=ROOT/'data/ab/highlevel_full.parquet'; df.write_parquet(p)
+    p=config.AB_DIR/'highlevel_full.parquet'; df.write_parquet(p)
     print('wrote',p,df.shape,'columns',len(cols))
 
 def main():

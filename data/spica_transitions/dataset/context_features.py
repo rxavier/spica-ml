@@ -1,12 +1,13 @@
 """Build context groups with mixed random/hard negatives."""
 from __future__ import annotations
+from .. import config
 import json, random, re
 from collections import defaultdict
 from pathlib import Path
 import numpy as np, polars as pl
 
 from ..paths import ROOT
-SRC=ROOT/'data/final_features'; OUT=SRC/'context'
+SRC=config.FEATURE_DATASET; OUT=SRC/'context'
 
 def artist_key(s): return re.sub(r'[^a-z0-9]+',' ',(s or '').lower()).strip()
 def genre_key(s): return (s or '').strip().lower()

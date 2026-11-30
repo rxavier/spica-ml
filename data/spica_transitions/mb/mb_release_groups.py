@@ -1,17 +1,18 @@
 """Build release-group -> release -> recording mapping from the MB core dump."""
 from __future__ import annotations
+from .. import config
 import subprocess
 from pathlib import Path
 import duckdb
 import polars as pl
 
 from ..paths import ROOT
-MB=ROOT/'data/mb'
+MB=config.MB_DIR
 DUMP=MB/'mbdump'
 ARCHIVE=MB/'mbdump.tar.bz2'
 OUT=MB/'release_group_tracks.parquet'
 SIMPLE=MB/'simple'
-CURRENT=ROOT/'data/thecurrent/tracks.parquet'
+CURRENT=config.THECURRENT_DIR/'tracks.parquet'
 
 FILES=['release','release_group','medium','track','recording','artist_credit']
 FIELDS={
@@ -65,7 +66,7 @@ def run():
     con.execute("""CREATE TABLE rel AS
       SELECT r.id release_id, r.gid release_gid, r.name release_name, r.artist_credit, rg.gid release_group_gid
       FROM release r JOIN rg ON rg.id=r.release_group""")
-    con.execute("""COPY (
+    con.execute(f"""COPY (
       SELECT rel.release_group_gid, rel.release_gid, rec.gid mbid,
              tr.name title, ac.name artist, tr.medium, tr.position track_pos
       FROM rel
@@ -74,7 +75,7 @@ def run():
       JOIN recording rec ON rec.id=tr.recording
       JOIN artist_credit ac ON ac.id=rec.artist_credit
       WHERE rec.gid IS NOT NULL
-    ) TO 'data/mb/release_group_tracks.parquet' (FORMAT PARQUET)""")
-    print('rows',con.execute("SELECT count(*) FROM read_parquet('data/mb/release_group_tracks.parquet')").fetchone()[0],flush=True)
+    ) TO '{OUT}' (FORMAT PARQUET)""")
+    print('rows',con.execute(f"SELECT count(*) FROM read_parquet('{OUT}')").fetchone()[0],flush=True)
 
 if __name__=='__main__': run()
