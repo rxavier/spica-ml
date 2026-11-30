@@ -1,0 +1,17 @@
+[project]
+name = "spica-transitions"
+version = "0.1.0"
+description = "Unified transition dataset: KEXP, Deezer, ListenBrainz, MusicBrainz"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx",
+    "polars",
+    "tqdm",
+    "zstandard",
+]
+
+[project.scripts]
+spica-transitions = "spica_transitions.cli:main"
+
+[tool.setuptools]
+packages = ["spica_transitions"]
