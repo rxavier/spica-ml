@@ -74,18 +74,16 @@ async def _get_page(
         error = "unknown"
         for attempt in range(4):
             try:
-                response = await client.get(
-                    API, params={"limit": PAGE, "offset": offset}
-                )
+                response = await client.get(API, params={"limit": PAGE, "offset": offset})
                 if response.status_code == 429 or response.status_code >= 500:
                     error = f"HTTP {response.status_code}"
-                    await asyncio.sleep(min(30, 2 ** attempt))
+                    await asyncio.sleep(min(30, 2**attempt))
                     continue
                 response.raise_for_status()
                 return offset, response.text
             except Exception as exc:  # network hiccup, retry with backoff
                 error = str(exc)
-                await asyncio.sleep(min(30, 2 ** attempt))
+                await asyncio.sleep(min(30, 2**attempt))
         print(f"  offset {offset} failed: {error}", flush=True)
         return offset, None
 
@@ -113,8 +111,7 @@ async def fetch(start: int, end: int, concurrency: int) -> None:
                     continue
                 with conn:
                     conn.execute(
-                        "INSERT OR REPLACE INTO raw_pages(offset, fetched_at, body) "
-                        "VALUES (?,?,?)",
+                        "INSERT OR REPLACE INTO raw_pages(offset, fetched_at, body) VALUES (?,?,?)",
                         (offset, int(time.time()), body),
                     )
                     conn.executemany(INSERT_PLAY, parse_page(body))

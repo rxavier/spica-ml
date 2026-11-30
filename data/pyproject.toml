@@ -12,6 +12,19 @@ dependencies = [
     "zstandard",
 ]
 
+[dependency-groups]
+dev = [
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
+
 [tool.setuptools]
 package-dir = {"" = "."}
 

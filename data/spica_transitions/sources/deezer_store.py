@@ -5,11 +5,12 @@ row per playlist order, one row per playlist track. Deezer tracks carry ISRCs
 """
 
 from __future__ import annotations
-from .. import config
 
 import json
 import sqlite3
 from pathlib import Path
+
+from .. import config
 
 PATH = config.DEEZER_DB
 
@@ -62,9 +63,16 @@ def has_playlist(conn, source: str, source_id: str) -> bool:
     return row is not None
 
 
-def save_playlist(conn, source: str, source_id: str, title: str | None,
-                  creator: str | None, url: str | None, tracks: list[dict],
-                  meta: dict | None = None) -> int:
+def save_playlist(
+    conn,
+    source: str,
+    source_id: str,
+    title: str | None,
+    creator: str | None,
+    url: str | None,
+    tracks: list[dict],
+    meta: dict | None = None,
+) -> int:
     same_artist = 0.0
     artists = [t.get("artist") or "" for t in tracks]
     pairs = max(1, len(artists) - 1)
@@ -74,8 +82,16 @@ def save_playlist(conn, source: str, source_id: str, title: str | None,
             "INSERT OR REPLACE INTO playlists(source, source_id, title, creator, url,"
             " track_count, same_artist, meta, fetched_at)"
             " VALUES (?,?,?,?,?,?,?,?,strftime('%s','now'))",
-            (source, source_id, title, creator, url, len(tracks), same_artist,
-             json.dumps(meta or {}, ensure_ascii=False)),
+            (
+                source,
+                source_id,
+                title,
+                creator,
+                url,
+                len(tracks),
+                same_artist,
+                json.dumps(meta or {}, ensure_ascii=False),
+            ),
         )
         pid = cur.lastrowid
         conn.execute("DELETE FROM playlist_tracks WHERE playlist_id=?", (pid,))
@@ -83,8 +99,17 @@ def save_playlist(conn, source: str, source_id: str, title: str | None,
             "INSERT INTO playlist_tracks(playlist_id, position, source_track_id, isrc,"
             " mbid, artist, title, album, duration) VALUES (?,?,?,?,?,?,?,?,?)",
             [
-                (pid, i, t.get("source_track_id"), t.get("isrc"), t.get("mbid"),
-                 t.get("artist"), t.get("title"), t.get("album"), t.get("duration"))
+                (
+                    pid,
+                    i,
+                    t.get("source_track_id"),
+                    t.get("isrc"),
+                    t.get("mbid"),
+                    t.get("artist"),
+                    t.get("title"),
+                    t.get("album"),
+                    t.get("duration"),
+                )
                 for i, t in enumerate(tracks)
             ],
         )

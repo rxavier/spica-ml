@@ -47,8 +47,7 @@ class Client:
 def _pages(client: Client, url: str):
     while url:
         data = client.get(url)
-        for item in data.get("data") or []:
-            yield item
+        yield from data.get("data") or []
         url = data.get("next")
 
 
@@ -56,8 +55,11 @@ def editors(client: Client) -> dict[int, str]:
     found: dict[int, str] = {}
     genre_ids = [0]
     try:
-        genre_ids += [int(g["id"]) for g in client.get(f"{API}/genre").get("data") or []
-                      if g.get("id") is not None]
+        genre_ids += [
+            int(g["id"])
+            for g in client.get(f"{API}/genre").get("data") or []
+            if g.get("id") is not None
+        ]
     except Exception as exc:
         print("genre list failed", exc)
     seeds = [f"{API}/chart/{gid}/playlists?limit=100" for gid in dict.fromkeys(genre_ids)]
@@ -118,12 +120,19 @@ def run(max_playlists: int | None = None, interval: float = 0.2) -> None:
             if sum(1 for t in tracks if t["isrc"]) < 0.9 * len(tracks):
                 continue
             artists = [t["artist"] for t in tracks]
-            same = sum(1 for a, b in zip(artists, artists[1:]) if a and a == b) / max(1, len(tracks) - 1)
+            same = sum(1 for a, b in zip(artists, artists[1:]) if a and a == b) / max(
+                1, len(tracks) - 1
+            )
             if same > 0.05:
                 continue
             deezer_store.save_playlist(
-                conn, "deezer", pid, playlist.get("title"), name,
-                playlist.get("link"), tracks,
+                conn,
+                "deezer",
+                pid,
+                playlist.get("title"),
+                name,
+                playlist.get("link"),
+                tracks,
                 {"editor": name, "editor_id": user_id},
             )
             saved += 1
