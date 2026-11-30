@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import polars as pl
 
-from .build_v2 import genres_for, k, split_hash
+from .common import genres_for, k, split_hash
 
 ROOT=Path(__file__).resolve().parent.parent.parent.parent
 OUT=ROOT/'data/final_v3'

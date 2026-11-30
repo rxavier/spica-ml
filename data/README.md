@@ -110,4 +110,4 @@ Negative mix (train): random **5,571,848** · same_artist **3,974,788** · same_
 .venv/bin/python -m spica_transitions.build_all
 ```
 
-`build_all`: `build_v3` → `resolve_mbids` → `fill_years` → `build_features_v3` → `context_features`.
+`build_all`: `build_dataset` → `resolve_mbids` → `fill_years` → `build_features` → `context_features`.
