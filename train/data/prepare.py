@@ -213,19 +213,29 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     # float32. Replace each with its column mean, so "missing" standardises to 0
     # rather than becoming inf and poisoning the training batch.
     out = np.empty((rows, len(names)), dtype=np.float32)
-    filled = 0
+    undefined = np.zeros(len(names), dtype=np.int64)
     for k, name in enumerate(names):
         vals = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
         finite = np.isfinite(vals)
+        undefined[k] = int((~finite).sum())
         if not finite.all():
-            filled += int((~finite).sum())
             vals = np.where(finite, vals, float(vals[finite].mean()) if finite.any() else 0.0)
         out[:, k] = vals
 
+    # A descriptor undefined on almost every track is constant once filled: it
+    # cannot teach the model anything, so it is not fed to it. The catalogue
+    # keeps the full block; only the prepared array is narrowed.
+    keep = (1.0 - undefined / rows) >= config.LOWLEVEL_MIN_FINITE
+    out = out[:, keep]
+    kept = [n for n, k in zip(names, keep) if k]
+    dropped = [n for n, k in zip(names, keep) if not k]
+
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
-    meta["lowlevel"] = {"columns": names, "non_finite": filled}
-    print(f"  lowlevel: {len(names)} dims, {rows:,} tracks, "
-          f"{filled:,} non-finite values filled", flush=True)
+    meta["lowlevel"] = {"columns": kept, "dropped": dropped,
+                        "non_finite": int(undefined.sum())}
+    print(f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
+          f"{len(dropped)} undefined on >{100 * (1 - config.LOWLEVEL_MIN_FINITE):.0f}% of them, "
+          f"{int(undefined.sum()):,} non-finite values filled", flush=True)
 
 
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:

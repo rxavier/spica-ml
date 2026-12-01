@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from ..config import AB_DIM, GENRE_DIM, LOWLEVEL_DIM, ModelConfig
+from ..config import AB_DIM, GENRE_DIM, ModelConfig
 
 
 class TrackEncoder(nn.Module):
@@ -36,7 +36,7 @@ class TrackEncoder(nn.Module):
         )
 
         self.lowlevel_net = nn.Sequential(
-            nn.Linear(LOWLEVEL_DIM, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
+            nn.Linear(cfg.lowlevel_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
             nn.LayerNorm(cfg.hidden),
         )
 

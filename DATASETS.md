@@ -119,7 +119,9 @@ previous one joined with more data:
 - Cache: `data/ab/lowlevel_cache.sqlite`
 - `data/ab/lowlevel_numeric.parquet` is the 527 numeric scalar columns extracted
   from it, keyed by MBID; `build_features` joins it into the catalogue, so the
-  published tracks table carries both AB levels
+  published tracks table carries both AB levels. 85 of those 527 are undefined on
+  99% or more of tracks — they are constant once filled, so `prepare` leaves them
+  out of the array it feeds the model. The catalogue keeps all 527
 
 ## Assembled dataset
 

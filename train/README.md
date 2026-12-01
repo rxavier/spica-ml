@@ -27,6 +27,12 @@ tracks and the positive next track, plus `features/tracks.parquet` — the
 catalogue, one row per recording, carrying both AcousticBrainz levels (71
 high-level, 527 lowlevel) and the metadata.
 
+85 of the catalogue's 527 lowlevel dims are undefined on 99% or more of tracks
+(key strength, hpcp crest, silence rate), so they are constant once the NaN fill
+has run and teach nothing. `prepare` drops any column undefined on more than 99%
+of the catalogue and the model is built with the resulting width — 442 for the
+current data. The published catalogue is not narrowed: it keeps all 527.
+
 The dataset carries **no negatives**. Mining them is the trainer's job, so the
 data stays a description of what was played rather than a sampling policy.
 

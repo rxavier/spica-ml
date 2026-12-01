@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from dataclasses import replace
 
 import numpy as np
 import torch
@@ -49,7 +50,9 @@ def model_config(args) -> ModelConfig:
 
 
 def build_model(args, meta: dict) -> Ranker:
-    return Ranker(model_config(args), meta["n_artists"], config.N_CTX)
+    cfg = model_config(args)
+    cfg = replace(cfg, lowlevel_dim=len(meta["lowlevel"]["columns"]))
+    return Ranker(cfg, meta["n_artists"], config.N_CTX)
 
 
 def successor_index(data: SplitData) -> tuple[np.ndarray, int]:

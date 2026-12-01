@@ -55,7 +55,14 @@ GENRE_DIM = N_GENRES + 2
 # AcousticBrainz lowlevel: the numeric scalar columns the extractor emits, from
 # which the 71 highlevel probabilities are computed. Free at inference (same
 # extractor run), and far more detailed than the classifiers.
+#
+# The catalogue ships all 527, but 85 of them are undefined on >=99% of tracks
+# (the key, hpcp-crest and silence-rate families), so they are constant once
+# filled and carry no signal. prepare drops any column that is undefined on more
+# than 1 - LOWLEVEL_MIN_FINITE of the catalogue; the width the model sees is
+# len(meta["lowlevel"]["columns"]), not this constant.
 LOWLEVEL_DIM = 527
+LOWLEVEL_MIN_FINITE = 0.01
 
 # Bumped when the meaning of the 71 dims or the genre layout changes, so a model
 # artifact can refuse inputs it was not trained on.
@@ -84,6 +91,7 @@ class ModelConfig:
     use_year: bool = True
     use_genre: bool = True
     use_lowlevel: bool = True
+    lowlevel_dim: int = LOWLEVEL_DIM  # overwritten from the prepared data
     use_context: bool = True  # False zeroes the summary: the null test
 
 
