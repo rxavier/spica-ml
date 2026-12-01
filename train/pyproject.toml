@@ -1,0 +1,28 @@
+[project]
+name = "spica-transitions-train"
+version = "0.1.0"
+description = "Next-track ranker for the Spica transition dataset"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pyarrow",
+    "torch>=2.6",
+    "huggingface_hub",
+]
+
+[dependency-groups]
+dev = [
+    "ruff",
+]
+
+[tool.uv]
+package = false
+
+# CUDA wheels for the GPU box; the pipeline project has no torch dependency.
+[tool.uv.sources]
+torch = { index = "pytorch" }
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

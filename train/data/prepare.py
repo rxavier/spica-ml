@@ -7,7 +7,8 @@ here has to know how a negative is chosen.
 
 Run once on the machine that holds the data::
 
-    python -m train.data.prepare --data-dir /path/to/v2 --prep-dir /path/to/prep
+    python -m train.data.prepare --data-dir dataset/data/output \
+        --prep-dir $SPICA_PREP --lowlevel dataset/data/ab/lowlevel_numeric.parquet
 
 Output: a catalogue pool plus, per split, context/positive arrays. Peak memory is
 one row group (~1 GB); the writers are memmapped.
@@ -44,6 +45,11 @@ SPLIT_COLUMNS = [
 ]
 
 POOL_COLUMNS = ["id", "source", "artist", "year", "genres"]
+
+# The pipeline's output tree: context/<split>.parquet and features/tracks.parquet.
+# This is also the shape the dataset is published in, so there is only one layout.
+SPLIT_DIR = config.RAW / "context"
+TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
 
 
 # ---------------------------------------------------------------- text helpers
@@ -192,7 +198,7 @@ def write_lowlevel(meta: dict, pool_ids: list[str]) -> None:
     if not path or not Path(path).exists():
         print("  lowlevel: source not configured, skipping", flush=True)
         return
-    t = pq.read_table(config.RAW / "tracks.parquet", columns=["id", "mbid"])
+    t = pq.read_table(TRACKS_FILE, columns=["id", "mbid"])
     id_to_mbid = dict(zip(t.column("id").to_pylist(), t.column("mbid").to_pylist()))
     ll = pq.read_table(path)
     names = [n for n in ll.column_names if n != "mbid"]
@@ -223,13 +229,13 @@ def write_lowlevel(meta: dict, pool_ids: list[str]) -> None:
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:
     path = config.PREP / "pool"
     path.mkdir(parents=True, exist_ok=True)
-    pf = pq.ParquetFile(config.RAW / "tracks.parquet")
+    pf = pq.ParquetFile(TRACKS_FILE)
     ab_names = [n for n in pf.schema_arrow.names if n.startswith("hl_")]
     if len(ab_names) != config.AB_DIM:
         raise ValueError(f"expected {config.AB_DIM} hl_ columns, found {len(ab_names)}")
     meta["ab_names"] = ab_names
 
-    t = pq.read_table(config.RAW / "tracks.parquet", columns=POOL_COLUMNS + ab_names)
+    t = pq.read_table(TRACKS_FILE, columns=POOL_COLUMNS + ab_names)
     rows = t.num_rows
     ab = np.empty((rows, config.AB_DIM), dtype=np.float32)
     for j, name in enumerate(ab_names):
@@ -259,7 +265,7 @@ def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list
 
 def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
                 pool_ids: list[str]) -> dict:
-    src = config.RAW / f"{split}.parquet"
+    src = SPLIT_DIR / f"{split}.parquet"
     pf = pq.ParquetFile(src)
     missing = [c for c in SPLIT_COLUMNS if c not in pf.schema_arrow.names]
     if missing:
@@ -370,14 +376,17 @@ def main() -> None:
                     help="parquet of numeric lowlevel columns (mbid + N float32)")
     args = ap.parse_args()
 
+    global SPLIT_DIR, TRACKS_FILE
     config.RAW = Path(args.data_dir)
     config.PREP = Path(args.prep_dir)
+    SPLIT_DIR = config.RAW / "context"
+    TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
     if args.lowlevel:
         config.LOWLEVEL = Path(args.lowlevel)
     config.PREP.mkdir(parents=True, exist_ok=True)
 
     print("counting vocabularies over train", flush=True)
-    artist_counts, genre_counts = count_vocab(pq.ParquetFile(config.RAW / "train.parquet"))
+    artist_counts, genre_counts = count_vocab(pq.ParquetFile(SPLIT_DIR / "train.parquet"))
     artists, genres = build_vocab(
         artist_counts, genre_counts, args.min_artist_count, args.min_genre_count, args.n_genres
     )
@@ -396,7 +405,7 @@ def main() -> None:
     }
 
     if not args.skip_pool:
-        t_ids = pq.read_table(config.RAW / "tracks.parquet", columns=["id"])
+        t_ids = pq.read_table(TRACKS_FILE, columns=["id"])
         pool_ids = t_ids.column("id").to_pylist()
         write_pool(meta, artists, genres, pool_ids)
         print(f"pool: {meta['pool']['rows']} tracks", flush=True)

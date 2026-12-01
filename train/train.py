@@ -141,6 +141,22 @@ def drop_artist(ids: torch.Tensor, p: float) -> torch.Tensor:
     return torch.where(torch.rand(ids.shape) < p, torch.zeros_like(ids), ids)
 
 
+def evaluate_loss(model: Ranker, loader, index, min_cos: float, device: str) -> float:
+    """Mean in-batch cross-entropy on held-out rows: the smooth selection signal."""
+    model.eval()
+    total, n = 0.0, 0
+    with torch.no_grad():
+        for batch in loader:
+            logits = forward_inbatch(model, batch, device, index, min_cos)
+            loss = torch.nn.functional.cross_entropy(
+                logits.float(), torch.arange(logits.shape[0], device=logits.device)
+            )
+            total += float(loss) * logits.shape[0]
+            n += logits.shape[0]
+    model.train()
+    return total / max(n, 1)
+
+
 def inverse_propensity(data: SplitData, beta: float) -> np.ndarray | None:
     """Weight rows by 1/plays**beta, capped so the sampler cannot collapse."""
     if not beta:
@@ -230,6 +246,11 @@ def main() -> None:
         loader_ds = torch.utils.data.Subset(train_ds, subset) if indices is not None else train_ds
         loader_shuffle = True
 
+    val_ds = SplitData("val", artist_remap=args.artist_remap)
+    val_rows = evaluate.source_rows(val_ds, args.sources)
+    val_subset = (torch.utils.data.Subset(val_ds, val_rows) if val_rows is not None else val_ds)
+    val_loader = DataLoader(val_subset, batch_size=args.batch_size, shuffle=False,
+                            num_workers=args.workers)
     train_loader = DataLoader(
         loader_ds, batch_size=args.batch_size, shuffle=loader_shuffle, sampler=sampler,
         num_workers=args.workers, drop_last=True, persistent_workers=args.workers > 0,
@@ -243,7 +264,7 @@ def main() -> None:
     )
 
     log = (run / "log.jsonl").open("a")
-    best, stale, step = -1.0, 0, 0
+    best, stale, step = None, 0, 0
     for epoch in range(args.epochs):
         model.train()
         started, running = time.time(), 0.0
@@ -273,17 +294,19 @@ def main() -> None:
         secs = time.time() - started
 
         del batch
+        loss_val = evaluate_loss(model, val_loader, index, args.min_neg_cos, args.device)
         val = evaluate.pooled_evaluate(
             model, "val", keys=args.pooled_k, device=args.device, name=args.name,
-            limit=args.eval_rows,
+            limit=args.eval_rows, sources=args.sources,
         )
-        score = val["overall"]["r@1"]
-        print(f"epoch {epoch + 1}: {secs:.1f}s val r@1 {score:.4f} "
-              f"ndcg@10 {val['overall']['ndcg@10']:.4f}", flush=True)
-        log.write(json.dumps({"epoch": epoch + 1, "step": step, "val": val}) + "\n")
+        print(f"epoch {epoch + 1}: {secs:.1f}s val loss {loss_val:.4f} "
+              f"r@1 {val['overall']['r@1']:.4f} ndcg@10 {val['overall']['ndcg@10']:.4f}",
+              flush=True)
+        log.write(json.dumps({"epoch": epoch + 1, "step": step, "val_loss": loss_val,
+                              "val": val}) + "\n")
         log.flush()
-        if score > best:
-            best, stale = score, 0
+        if best is None or loss_val < best:
+            best, stale = loss_val, 0
             torch.save({"model": model.state_dict(), "args": vars(args), "meta": meta},
                        run / "best.pt")
             print("  saved best", flush=True)
@@ -298,12 +321,13 @@ def main() -> None:
     results = []
     for split in ("val", "test"):
         results.append(evaluate.pooled_evaluate(
-            model, split, keys=args.pooled_k, device=args.device, name=args.name
+            model, split, keys=args.pooled_k, device=args.device, name=args.name,
+            sources=args.sources,
         ))
         r = results[-1]["overall"]
         print(f"{split}: r@1 {r['r@1']:.4f} ndcg@10 {r['ndcg@10']:.4f}", flush=True)
     (run / "results.json").write_text(json.dumps(results, indent=1))
-    print(f"best val r@1: {best:.4f} -> {run}", flush=True)
+    print(f"best val loss: {best:.4f} -> {run}", flush=True)
 
 
 if __name__ == "__main__":

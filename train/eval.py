@@ -74,10 +74,11 @@ class _Positives:
 
 
 def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
-                  device: str = "cpu", seed: int = 0, limit: int = 0) -> tuple[np.ndarray, np.ndarray]:
+                  device: str = "cpu", seed: int = 0, limit: int = 0,
+                  row_subset: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     pool = PoolData()
     rng = np.random.default_rng(seed)
-    rows = np.arange(len(data))
+    rows = np.arange(len(data)) if row_subset is None else np.asarray(row_subset)
     if limit and limit < len(rows):
         # first-N would be one source, because rows are stored grouped by source
         rows = np.sort(np.random.default_rng(seed).permutation(len(rows))[:limit])
@@ -171,11 +172,22 @@ def stratified(scores, data: SplitData, rows: np.ndarray) -> dict:
     return out
 
 
+def source_rows(data: SplitData, sources: list[str] | None) -> np.ndarray | None:
+    """Rows belonging to the given sources, or all rows when unspecified."""
+    if not sources:
+        return None
+    names = data.meta["pool"]["sources"]
+    codes = [names.index(s) for s in sources]
+    return np.flatnonzero(np.isin(np.asarray(data.source), codes))
+
+
 def pooled_evaluate(model, split: str = "test", keys: int = 256, device: str = "cpu",
-                    batch_size: int = 128, name: str = "", limit: int = 0) -> dict:
+                    batch_size: int = 128, name: str = "", limit: int = 0,
+                    sources: list[str] | None = None) -> dict:
     data = SplitData(split)
     scores, rows = pooled_scores(model, data, keys=keys, batch_size=batch_size,
-                                 device=device, limit=limit)
+                                 device=device, limit=limit,
+                                 row_subset=source_rows(data, sources))
     result = stratified(scores, data, rows)
     result["split"] = split
     result["scorer"] = name

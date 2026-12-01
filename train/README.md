@@ -7,9 +7,8 @@ Training runs on a GPU; the prepared arrays need a few GB of disk. Nothing here
 runs on a small box.
 
 ```sh
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cu128
-uv pip install --python .venv/bin/python numpy pyarrow
+cd train
+uv sync          # torch (cu128), numpy, pyarrow, huggingface_hub
 ```
 
 | variable | default | what it is |
@@ -31,7 +30,8 @@ The dataset carries **no negatives**. Mining them is the trainer's job, so the
 data stays a description of what was played rather than a sampling policy.
 
 ```sh
-python -m train.data.prepare --data-dir $SPICA_RAW --prep-dir $SPICA_PREP
+python -m train.data.prepare --data-dir dataset/data/output \
+    --prep-dir $SPICA_PREP --lowlevel dataset/data/ab/lowlevel_numeric.parquet
 python -m train.data.splits  --prep $SPICA_PREP
 ```
 
@@ -84,7 +84,7 @@ d=256, so the best configuration enables it; see `RESULTS.md` for the comparison
 | `--artist-dropout` | replace artist ids with OOV during training |
 | `--artist-remap` | map held-out artists to OOV, for honest cold-start runs |
 | `--min-neg-cos` | the similarity guard above |
-| `--no-context-mean` | zero the pooled context: a true context-free null test |
+| `--null-context` | zero the pooled context: a true context-free null test |
 
 Architecture hyperparameters live in one frozen `ModelConfig`
 (`train/config.py`); the CLI overrides them, and its defaults are read from it.
