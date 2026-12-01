@@ -207,6 +207,9 @@ def main() -> None:
                     help="drop candidates this close to the context or anchor")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--patience", type=int, default=3)
+    ap.add_argument("--select", choices=["loss", "r@1", "ndcg@10"], default="r@1",
+                    help="checkpoint criterion on the val split; higher is better "
+                         "for the metric choices, lower for loss")
     ap.add_argument("--max-batches", type=int, default=0)
     ap.add_argument("--eval-rows", type=int, default=20000,
                     help="rows used for per-epoch model selection")
@@ -308,8 +311,14 @@ def main() -> None:
         log.write(json.dumps({"epoch": epoch + 1, "step": step, "val_loss": loss_val,
                               "val": val}) + "\n")
         log.flush()
-        if best is None or loss_val < best:
-            best, stale = loss_val, 0
+        # Select on the metric the model is judged by. Val loss is a surrogate over
+        # in-batch negatives; once the candidate pool changed, it stopped tracking
+        # the pooled metric (it kept rising while r@1 climbed), and selecting on it
+        # threw away the better checkpoint.
+        score = loss_val if args.select == "loss" else val["overall"][args.select]
+        better = score < best if args.select == "loss" else score > best
+        if best is None or better:
+            best, stale = score, 0
             torch.save({"model": model.state_dict(), "args": vars(args), "meta": meta},
                        run / "best.pt")
             print("  saved best", flush=True)
@@ -330,7 +339,7 @@ def main() -> None:
         r = results[-1]["overall"]
         print(f"{split}: r@1 {r['r@1']:.4f} ndcg@10 {r['ndcg@10']:.4f}", flush=True)
     (run / "results.json").write_text(json.dumps(results, indent=1))
-    print(f"best val loss: {best:.4f} -> {run}", flush=True)
+    print(f"best val {args.select}: {best:.4f} -> {run}", flush=True)
 
 
 if __name__ == "__main__":
