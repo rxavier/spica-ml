@@ -58,6 +58,14 @@ class SplitData(Dataset):
         self.pos_genre = np.load(self.dir / "pos_genre.u8.npy", mmap_mode="r")
         self.pos_pool = np.load(self.dir / "pos_pool.i32.npy", mmap_mode="r")
         self.source = np.load(self.dir / "source.u8.npy", mmap_mode="r")
+        ll_path = (prep or config.PREP) / "pool" / "lowlevel.f32.npy"
+        if not ll_path.exists():
+            raise FileNotFoundError(
+                f"{ll_path} missing: rebuild with train.data.prepare --lowlevel <parquet>"
+            )
+        self.lowlevel = np.load(ll_path, mmap_mode="r")
+        self.ll_mean = np.asarray(self.meta["lowlevel_mean"], dtype=np.float32)
+        self.ll_std = np.asarray(self.meta["lowlevel_std"], dtype=np.float32)
         # Cold-start runs map held-out artists to OOV in training as well.
         self.artist_remap = None
         if artist_remap:
@@ -68,6 +76,10 @@ class SplitData(Dataset):
 
     def __len__(self) -> int:
         return len(self.ctx_len)
+
+    def lowlevel_of(self, ids: np.ndarray) -> torch.Tensor:
+        raw = np.asarray(self.lowlevel[np.maximum(ids, 0)], dtype=np.float32)
+        return torch.from_numpy(np.clip((raw - self.ll_mean) / self.ll_std, -10.0, 10.0))
 
     def __getitem__(self, i: int) -> dict:
         ctx_artist = np.array(self.ctx_artist[i], dtype=np.int64)
@@ -83,6 +95,7 @@ class SplitData(Dataset):
                 (np.array(self.ctx_year[i], dtype=np.float32) - self.year_mean) / self.year_std
             ),
             "ctx_genre": torch.from_numpy(unpack_genre(np.array(self.ctx_genre[i]))),
+            "ctx_lowlevel": self.lowlevel_of(np.asarray(self.ctx_pool[i])),
             "ctx_len": torch.tensor(n, dtype=torch.long),
             "pos_ab": torch.from_numpy(np.array(self.pos_ab[i])),
             "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
@@ -90,6 +103,7 @@ class SplitData(Dataset):
                 (float(self.pos_year[i]) - self.year_mean) / self.year_std, dtype=torch.float32
             ),
             "pos_genre": torch.from_numpy(unpack_genre(np.array(self.pos_genre[i]))),
+            "pos_lowlevel": self.lowlevel_of(np.array([self.pos_pool[i]]))[0],
             "pos_pool": torch.tensor(int(self.pos_pool[i]), dtype=torch.long),
             "anchor": torch.tensor(int(self.ctx_pool[i, max(n - 1, 0)]), dtype=torch.long),
             "source": torch.tensor(int(self.source[i]), dtype=torch.long),
@@ -108,6 +122,10 @@ class PoolData:
         self.meta = load_meta(prep)
         self.year_mean = float(self.meta["year_mean"])
         self.year_std = float(self.meta["year_std"])
+        ll_path = (prep or config.PREP) / "pool" / "lowlevel.f32.npy"
+        self.lowlevel = np.load(ll_path, mmap_mode="r") if ll_path.exists() else None
+        self.ll_mean = np.asarray(self.meta["lowlevel_mean"], dtype=np.float32)
+        self.ll_std = np.asarray(self.meta["lowlevel_std"], dtype=np.float32)
 
     def __len__(self) -> int:
         return len(self.artist)
@@ -119,4 +137,8 @@ class PoolData:
             "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),
             "year": torch.from_numpy(year),
             "genre": torch.from_numpy(unpack_genre(np.array(self.genre[idx]))),
+            "lowlevel": torch.from_numpy(np.clip(
+                (np.asarray(self.lowlevel[np.maximum(idx, 0)], dtype=np.float32)
+                 - self.ll_mean) / self.ll_std, -10.0, 10.0
+            )),
         }

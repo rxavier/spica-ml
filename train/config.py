@@ -21,6 +21,7 @@ WORK = Path(os.environ.get("SPICA_WORK", Path.cwd() / "work")).expanduser()
 RAW = Path(os.environ.get("SPICA_RAW", WORK / "data")).expanduser()
 PREP = Path(os.environ.get("SPICA_PREP", WORK / "prep")).expanduser()
 RUNS = Path(os.environ.get("SPICA_RUNS", WORK / "runs")).expanduser()
+LOWLEVEL = Path(os.environ["SPICA_LOWLEVEL"]).expanduser() if os.environ.get("SPICA_LOWLEVEL") else None
 
 SPLITS = ("train", "val", "test")
 
@@ -52,6 +53,11 @@ AB_DIM = 71
 # What the model actually consumes per track: the genre bitmap plus the two flags.
 GENRE_DIM = N_GENRES + 2
 
+# AcousticBrainz lowlevel: the numeric scalar columns the extractor emits, from
+# which the 71 highlevel probabilities are computed. Free at inference (same
+# extractor run), and far more detailed than the classifiers.
+LOWLEVEL_DIM = 527
+
 # Bumped when the meaning of the 71 dims or the genre layout changes, so a model
 # artifact can refuse inputs it was not trained on.
 SCHEMA_VERSION = "ab71-v1"
@@ -70,16 +76,16 @@ class ModelConfig:
     artist_dim: int = 64
     year_dim: int = 16
     dropout: float = 0.1
-    nhead: int = 4
+    use_transformer: bool = False  # context transformer + candidate cross-attention
     layers: int = 2
+    nhead: int = 4
     ff: int = 256
     use_ab: bool = True
     use_artist: bool = True
     use_year: bool = True
     use_genre: bool = True
-    use_context: bool = True
-    use_cross: bool = True
-    use_summary: bool = True
+    use_lowlevel: bool = True
+    use_context: bool = True  # False zeroes the summary: the null test
 
 
 def run_dir(name: str) -> Path:

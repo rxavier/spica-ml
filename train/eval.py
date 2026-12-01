@@ -15,13 +15,27 @@ from . import config
 from .data.dataset import PoolData, SplitData
 
 
-def metrics(ranks: np.ndarray) -> dict:
+def metrics(ranks: np.ndarray, candidates: int) -> dict:
+    """Rank-based scores.
+
+    ``r@1`` alone is hard to read against hundreds of candidates. ``hit@k`` says
+    whether the answer is in the top k, ``median_rank`` is readable at a glance
+    (random would be about half the candidates), and ``p_better`` is the chance
+    the positive outscores a randomly chosen other positive — 0.5 is a coin flip,
+    and unlike r@1 it does not depend on how many candidates there are.
+    """
     return {
         "n": len(ranks),
         "r@1": float((ranks == 1).mean()),
-        "r@5": float((ranks <= 5).mean()),
+        "hit@5": float((ranks <= 5).mean()),
+        "hit@10": float((ranks <= 10).mean()),
+        "hit@25": float((ranks <= 25).mean()),
+        "hit@50": float((ranks <= 50).mean()),
         "mrr": float((1.0 / ranks).mean()),
         "ndcg@10": float(np.where(ranks <= 10, 1.0 / np.log2(1.0 + ranks), 0.0).mean()),
+        "median_rank": float(np.median(ranks)),
+        "mean_rank": float(ranks.mean()),
+        "p_better": float(((candidates - ranks) / (candidates - 1)).mean()),
     }
 
 
@@ -34,28 +48,29 @@ def _ctx_mask(ctx_len: np.ndarray) -> torch.Tensor:
     return torch.arange(config.N_CTX)[None, :] < torch.as_tensor(ctx_len)[:, None]
 
 
-def _candidate_rows(data: SplitData, keys: int, rows: np.ndarray, rng) -> np.ndarray:
-    """Per source, sample other rows and use their positives as candidates."""
+def _by_source(data: SplitData, rows: np.ndarray) -> dict[int, np.ndarray]:
+    """Row indices grouped by source, over the whole evaluation set.
+
+    Candidates must come from the split, not from the current batch: drawing 256
+    of them from a batch of 128 means heavy duplication, and the duplicates of the
+    true positive are masked out, which inflates every score.
+    """
     src = np.asarray(data.source)[rows]
-    by_source = {int(c): np.flatnonzero(src == c) for c in np.unique(src)}
-    picks = np.empty((len(rows), keys), dtype=np.int64)
-    for i, s in enumerate(src):
-        pool = by_source[int(s)]
-        picks[i] = rng.choice(pool, size=keys, replace=len(pool) < keys)
-    return picks
+    return {int(c): rows[src == c] for c in np.unique(src)}
 
 
 class _Positives:
     """The catalogue features of sampled rows' positives."""
 
-    def __init__(self, data: SplitData, rows: np.ndarray, picks: np.ndarray, pool: PoolData):
-        self.ids = np.asarray(data.pos_pool)[rows][picks]          # [n, keys]
+    def __init__(self, data: SplitData, picks: np.ndarray, pool: PoolData):
+        self.ids = np.asarray(data.pos_pool)[picks]                # [n, keys]
         features = pool.batch(self.ids.reshape(-1))
         n, k = self.ids.shape
         self.ab = features["ab"].reshape(n, k, -1)
         self.artist = features["artist"].reshape(n, k)
         self.year = features["year"].reshape(n, k)
         self.genre = features["genre"].reshape(n, k, -1)
+        self.lowlevel = features["lowlevel"].reshape(n, k, -1)
 
 
 def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
@@ -66,26 +81,36 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
     if limit and limit < len(rows):
         # first-N would be one source, because rows are stored grouped by source
         rows = np.sort(np.random.default_rng(seed).permutation(len(rows))[:limit])
+    by_source = _by_source(data, rows)
     loader = DataLoader(torch.utils.data.Subset(data, rows), batch_size=batch_size,
                         shuffle=False, num_workers=0)
     out = []
     for batch in loader:
         n = batch["pos_ab"].shape[0]
         batch_rows = rows[len(out) * batch_size: len(out) * batch_size + n]
-        picks = _candidate_rows(data, keys, batch_rows, rng)
-        cand = _Positives(data, batch_rows, picks, pool)
+        src = np.asarray(data.source)[batch_rows]
+        picks = np.stack([
+            rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
+            for s in src
+        ])
+        cand = _Positives(data, picks, pool)
 
         ab = torch.cat([batch["pos_ab"].unsqueeze(1), cand.ab], dim=1).to(device)
         artist = torch.cat([batch["pos_artist"].unsqueeze(1), cand.artist], dim=1).to(device)
         year = torch.cat([batch["pos_year"].unsqueeze(1), cand.year], dim=1).to(device)
         genre = torch.cat([batch["pos_genre"].unsqueeze(1), cand.genre], dim=1).to(device)
+        lowlevel = torch.cat([batch["pos_lowlevel"].unsqueeze(1), cand.lowlevel],
+                             dim=1).to(device)
         mask = _ctx_mask(batch["ctx_len"]).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
                 batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
-                batch["ctx_year"].to(device), batch["ctx_genre"].to(device), mask,
+                batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
+                batch["ctx_lowlevel"].to(device), mask,
             )
-            logits = model.score_embeddings(ctx, summary, model.encode_tracks(ab, artist, year, genre), mask)
+            logits = model.score(
+                summary, model.encode_tracks(ab, artist, year, genre, lowlevel), ctx, mask
+            )
         scores = logits.float().cpu().numpy()
         # A candidate that *is* the row's positive would tie with the truth.
         own = cand.ids == np.asarray(data.pos_pool)[batch_rows][:, None]
@@ -110,29 +135,30 @@ def positive_popularity(data: SplitData) -> np.ndarray:
 
 
 def stratified(scores, data: SplitData, rows: np.ndarray) -> dict:
-    out = {"overall": metrics(ranks(scores))}
+    n_cand = scores.shape[1]
+    out = {"overall": metrics(ranks(scores), n_cand)}
     names = data.meta["pool"]["sources"]
     src = np.asarray(data.source)[rows]
     for code, name in enumerate(names):
         keep = src == code
         if keep.any():
-            out[f"source:{name}"] = metrics(ranks(scores[keep]))
+            out[f"source:{name}"] = metrics(ranks(scores[keep]), n_cand)
     ctx_len = np.asarray(data.ctx_len)[rows]
     for label, keep in (("ctx_len:1", ctx_len == 1), ("ctx_len:2", ctx_len == 2),
                         ("ctx_len:3+", ctx_len >= 3)):
         if keep.any():
-            out[label] = metrics(ranks(scores[keep]))
+            out[label] = metrics(ranks(scores[keep]), n_cand)
     cold = load_mask(data.split, "cold.npy")
     if cold is not None:
         cold = cold[rows]
         if cold.any():
-            out["cold_start"] = metrics(ranks(scores[cold]))
-            out["warm"] = metrics(ranks(scores[~cold]))
+            out["cold_start"] = metrics(ranks(scores[cold]), n_cand)
+            out["warm"] = metrics(ranks(scores[~cold]), n_cand)
     disjoint = load_mask(data.split, "track_disjoint.npy")
     if disjoint is not None:
         disjoint = disjoint[rows]
         if disjoint.any():
-            out["track_disjoint"] = metrics(ranks(scores[disjoint]))
+            out["track_disjoint"] = metrics(ranks(scores[disjoint]), n_cand)
     pop = positive_popularity(data)
     if pop is not None:
         pop = pop[rows]
@@ -141,7 +167,7 @@ def stratified(scores, data: SplitData, rows: np.ndarray) -> dict:
         for q in range(4):
             keep = quartile == q
             if keep.sum() >= 100:
-                out[f"plays_q{q + 1}"] = metrics(ranks(scores[keep]))
+                out[f"plays_q{q + 1}"] = metrics(ranks(scores[keep]), n_cand)
     return out
 
 

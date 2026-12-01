@@ -68,9 +68,13 @@ All three are correctness, not accuracy: measured on KEXP rows they mask 0.003% 
 changes test R@1 by less than the noise (.0171 vs .0167). They matter for small
 libraries, where anchors and tracks repeat far more than in a radio catalogue.
 
-Model: shared track encoder (AB 71 → MLP, artist embedding 64d with OOV id 0,
-year scalar, genre multi-hot) → context transformer (2 layers) → candidate
-cross-attention → score MLP. ~2.1M parameters; ~20 s/epoch on a 3090.
+Model: a shared track encoder (AB 71 → MLP, artist embedding 64d with OOV id 0,
+year scalar, genre multi-hot, optionally 527 lowlevel dims) → a pooled context
+summary → a score head over `[candidate, summary, candidate * summary]`.
+
+An optional context transformer with candidate cross-attention sits on top
+(`--context-transformer`). It is **off by default but worth ~17% of R@1** at
+d=256, so the best configuration enables it; see `RESULTS.md` for the comparison.
 
 | flag | effect |
 |---|---|
@@ -97,22 +101,19 @@ same source, plus the true one.
 python -m train.run_baselines --keys 256     # chance, popularity, AB cosine
 ```
 
-Test split, 257 candidates, chance 0.0039:
+Test split, 257 candidates, chance 0.0039 — full leaderboard in `RESULTS.md`:
 
 | | R@1 |
 |---|---:|
-| popularity | .0087 |
-| AB cosine to the context mean | .0115 |
-| model — KEXP | **.0506** |
-| model — Deezer | **.0466** |
-| model — The Current (never trained on) | .0064 |
-| model — unseen-track subset | .0584 |
-| model — cold-start (positive's artist held out) | .0131 |
+| popularity | .0041 |
+| AB cosine to the context mean | .0075 |
+| model, best configuration (d=256, transformer, batch 512) | **.0415** |
+| model, no context transformer | .0342 |
 
-So the model is ~4.4× AB cosine on KEXP. Context length is worth reading
-carefully: `ctx_len` correlates with source (KEXP's contexts break at missing
-features, The Current's run long), so comparisons across those buckets confound
-source with context.
+So the model is ~5.5× AB cosine on this candidate set. Context length is worth
+reading carefully: `ctx_len` correlates with source (KEXP's contexts break at
+missing features, The Current's run long), so comparisons across those buckets
+confound source with context.
 
 A null test confirms the metric behaves: with the pooled context zeroed the model
 scores 0.0042 against 0.0039 chance, while the full model scores 0.0253 in the

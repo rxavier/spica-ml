@@ -27,6 +27,7 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
     plays = np.log1p(np.bincount(train_pos[train_pos >= 0],
                                  minlength=int(data.meta["pool"]["rows"])))
 
+    by_source = evaluate._by_source(data, rows)
     loader = DataLoader(torch.utils.data.Subset(data, rows), batch_size=128, shuffle=False)
     out = []
     seen = 0
@@ -37,8 +38,12 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
         if method == "random":
             out.append(rng.random((n, keys + 1)))
             continue
-        picks = evaluate._candidate_rows(data, keys, batch_rows, rng)
-        cand_ids = np.asarray(data.pos_pool)[batch_rows][picks]
+        src = np.asarray(data.source)[batch_rows]
+        picks = np.stack([
+            rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
+            for s in src
+        ])
+        cand_ids = np.asarray(data.pos_pool)[picks]
         true_ids = np.asarray(data.pos_pool)[batch_rows]
         if method == "popularity":
             s = np.column_stack([plays[np.maximum(true_ids, 0)],

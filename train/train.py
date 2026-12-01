@@ -34,16 +34,17 @@ def model_config(args) -> ModelConfig:
         hidden=args.hidden,
         artist_dim=args.artist_dim,
         dropout=args.dropout,
-        nhead=args.nhead,
-        layers=args.layers,
-        ff=args.ff,
         use_ab=not args.no_ab,
         use_artist=not args.no_artist,
         use_year=not args.no_year,
         use_genre=not args.no_genre,
-        use_context=not args.no_context,
-        use_cross=not args.no_cross,
-        use_summary=not getattr(args, "no_context_mean", False),
+        use_lowlevel=not args.no_lowlevel,
+        use_transformer=getattr(args, "context_transformer", False),
+        layers=getattr(args, "layers", 2),
+        nhead=getattr(args, "nhead", 4),
+        ff=getattr(args, "ff", 256),
+        use_context=not (getattr(args, "null_context", False)
+                         or getattr(args, "no_context", False)),
     )
 
 
@@ -113,14 +114,16 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     mask = torch.arange(config.N_CTX, device=device)[None, :] < batch["ctx_len"][:, None].to(device)
     ctx, summary = model.encode_context(
         batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
-        batch["ctx_year"].to(device), batch["ctx_genre"].to(device), mask,
+        batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
+        batch["ctx_lowlevel"].to(device), mask,
     )
     cand = model.encode_tracks(
         batch["pos_ab"].to(device), batch["pos_artist"].to(device),
         batch["pos_year"].to(device), batch["pos_genre"].to(device),
+        batch["pos_lowlevel"].to(device),
     )
     rows = cand.shape[0]
-    logits = model.score_embeddings(ctx, summary, cand.unsqueeze(0).expand(rows, rows, -1), mask)
+    logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask)
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
                            device, index, min_cos)
     return logits.masked_fill(~keep, float("-inf"))
@@ -162,18 +165,19 @@ def main() -> None:
     ap.add_argument("--d-model", type=int, default=defaults.d_model)
     ap.add_argument("--hidden", type=int, default=defaults.hidden)
     ap.add_argument("--artist-dim", type=int, default=defaults.artist_dim)
-    ap.add_argument("--nhead", type=int, default=defaults.nhead)
-    ap.add_argument("--layers", type=int, default=defaults.layers)
-    ap.add_argument("--ff", type=int, default=defaults.ff)
     ap.add_argument("--dropout", type=float, default=defaults.dropout)
     ap.add_argument("--no-ab", action="store_true")
     ap.add_argument("--no-artist", action="store_true")
     ap.add_argument("--no-year", action="store_true")
     ap.add_argument("--no-genre", action="store_true")
-    ap.add_argument("--no-context", action="store_true")
-    ap.add_argument("--no-cross", action="store_true")
-    ap.add_argument("--no-context-mean", action="store_true",
-                    help="zero the pooled context: a true context-free null test")
+    ap.add_argument("--no-lowlevel", action="store_true")
+    ap.add_argument("--context-transformer", action="store_true",
+                    help="add the context transformer and candidate cross-attention")
+    ap.add_argument("--layers", type=int, default=ModelConfig().layers)
+    ap.add_argument("--nhead", type=int, default=ModelConfig().nhead)
+    ap.add_argument("--ff", type=int, default=ModelConfig().ff)
+    ap.add_argument("--null-context", action="store_true",
+                    help="zero the pooled context: a context-free null test")
     ap.add_argument("--sources", nargs="*", default=None)
     ap.add_argument("--ipw-beta", type=float, default=0.0)
     ap.add_argument("--ab-jitter", type=float, default=0.0)

@@ -22,7 +22,14 @@ from .train import build_model
 def load_model(checkpoint: Path, device: str = "cpu") -> Ranker:
     ckpt = torch.load(checkpoint, map_location=device, weights_only=False)
     model = build_model(SimpleNamespace(**ckpt["args"]), ckpt["meta"])
-    model.load_state_dict(ckpt["model"])
+    try:
+        model.load_state_dict(ckpt["model"])
+    except RuntimeError as exc:
+        raise SystemExit(
+            "checkpoint does not match the current architecture "
+            "(the context transformer was removed); retrain it with this code.\n"
+            f"{exc}"
+        ) from exc
     model.eval()
     return model
 
@@ -69,12 +76,14 @@ def main() -> None:
         torch.randint(0, 1000, (4, config.N_CTX), generator=generator),
         torch.randn(4, config.N_CTX, generator=generator),
         (torch.rand(4, config.N_CTX, config.N_GENRES + 2, generator=generator) > 0.9).float(),
+        torch.randn(4, config.N_CTX, config.LOWLEVEL_DIM, generator=generator),
     )
     cand = (
         torch.rand(4, 16, config.AB_DIM, generator=generator),
         torch.randint(0, 1000, (4, 16), generator=generator),
         torch.randn(4, 16, generator=generator),
         (torch.rand(4, 16, config.N_GENRES + 2, generator=generator) > 0.9).float(),
+        torch.randn(4, 16, config.LOWLEVEL_DIM, generator=generator),
     )
     mask = torch.ones(4, config.N_CTX, dtype=torch.bool)
     mask[:, 4:] = False
@@ -97,11 +106,13 @@ def main() -> None:
                     "ctx_artist [B,6] int64",
                     "ctx_year [B,6] float32 (normalized)",
                     "ctx_genre [B,6,514] float32 multi-hot + flags",
+                    "ctx_lowlevel [B,6,527] float32 (standardised)",
                     "ctx_mask [B,6] bool",
                     "cand_ab [B,N,71] float32",
                     "cand_artist [B,N] int64",
                     "cand_year [B,N] float32 (normalized)",
                     "cand_genre [B,N,514] float32 multi-hot + flags",
+                    "cand_lowlevel [B,N,527] float32 (standardised)",
                 ],
                 "output": "logits [B,N] float32 (softmax over N for the ranking)",
             },

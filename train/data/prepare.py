@@ -186,6 +186,40 @@ def build_vocab(artist_counts: Counter, genre_counts: Counter, min_artist: int,
 # ----------------------------------------------------------------------- pool
 
 
+def write_lowlevel(meta: dict, pool_ids: list[str]) -> None:
+    """Attach the numeric lowlevel vector to every catalogue track, by MBID."""
+    path = config.LOWLEVEL
+    if not path or not Path(path).exists():
+        print("  lowlevel: source not configured, skipping", flush=True)
+        return
+    t = pq.read_table(config.RAW / "tracks.parquet", columns=["id", "mbid"])
+    id_to_mbid = dict(zip(t.column("id").to_pylist(), t.column("mbid").to_pylist()))
+    ll = pq.read_table(path)
+    names = [n for n in ll.column_names if n != "mbid"]
+    if len(names) != config.LOWLEVEL_DIM:
+        raise SystemExit(f"{path} has {len(names)} columns, config expects {config.LOWLEVEL_DIM}")
+    row_of = {m: i for i, m in enumerate(ll.column("mbid").to_pylist())}
+    idx = np.array([row_of.get(id_to_mbid.get(pid) or "", -1) for pid in pool_ids], dtype=np.int64)
+
+    # Some lowlevel descriptors are undefined for some tracks (NaN) or overflow
+    # float32. Replace each with its column mean, so "missing" standardises to 0
+    # rather than becoming inf and poisoning the training batch.
+    block = np.empty((len(names), ll.num_rows), dtype=np.float32)
+    for k, name in enumerate(names):
+        vals = np.asarray(ll.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
+        finite = np.isfinite(vals)
+        fill = float(vals[finite].mean()) if finite.any() else 0.0
+        block[k] = np.where(finite, vals, fill)
+
+    out = np.zeros((len(pool_ids), len(names)), dtype=np.float32)
+    keep = idx >= 0
+    out[keep] = block[:, idx[keep]].T
+    np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
+    meta["lowlevel"] = {"columns": names, "tracks_missing": int((~keep).sum())}
+    print(f"  lowlevel: {len(names)} dims, {int(keep.sum()):,} tracks, "
+          f"{int((~keep).sum()):,} missing", flush=True)
+
+
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:
     path = config.PREP / "pool"
     path.mkdir(parents=True, exist_ok=True)
@@ -332,10 +366,14 @@ def main() -> None:
     ap.add_argument("--min-artist-count", type=int, default=10)
     ap.add_argument("--min-genre-count", type=int, default=20)
     ap.add_argument("--n-genres", type=int, default=config.N_GENRES)
+    ap.add_argument("--lowlevel", default=None,
+                    help="parquet of numeric lowlevel columns (mbid + N float32)")
     args = ap.parse_args()
 
     config.RAW = Path(args.data_dir)
     config.PREP = Path(args.prep_dir)
+    if args.lowlevel:
+        config.LOWLEVEL = Path(args.lowlevel)
     config.PREP.mkdir(parents=True, exist_ok=True)
 
     print("counting vocabularies over train", flush=True)
@@ -362,6 +400,7 @@ def main() -> None:
         pool_ids = t_ids.column("id").to_pylist()
         write_pool(meta, artists, genres, pool_ids)
         print(f"pool: {meta['pool']['rows']} tracks", flush=True)
+        write_lowlevel(meta, pool_ids)
     else:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
         meta["pool"] = json.loads((config.PREP / "meta.json").read_text())["pool"]
@@ -374,6 +413,20 @@ def main() -> None:
             valid = years[years > 0]
             meta["year_mean"] = float(valid.mean())
             meta["year_std"] = float(valid.std()) or 1.0
+
+    lowlevel_path = config.PREP / "pool" / "lowlevel.f32.npy"
+    if lowlevel_path.exists():
+        ll = np.load(lowlevel_path, mmap_mode="r")
+        tr = config.PREP / "splits" / "train"
+        ids = np.concatenate([
+            np.asarray(np.load(tr / "pos_pool.i32.npy", mmap_mode="r")),
+            np.asarray(np.load(tr / "ctx_pool.i32.npy", mmap_mode="r")).ravel(),
+        ])
+        ids = np.unique(ids[ids >= 0])[::10]
+        sample = np.asarray(ll[ids], dtype=np.float64)
+        meta["lowlevel_mean"] = sample.mean(0).tolist()
+        meta["lowlevel_std"] = np.maximum(sample.std(0), 1e-6).tolist()
+        print(f"  lowlevel normalisation over {len(ids):,} train tracks", flush=True)
 
     (config.PREP / "meta.json").write_text(json.dumps(meta, indent=1))
     (config.PREP / "artists.json").write_text(json.dumps({"artists": artists}))
