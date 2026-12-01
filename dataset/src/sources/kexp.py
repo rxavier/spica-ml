@@ -14,7 +14,7 @@ from datetime import datetime
 
 import httpx
 
-from . import kexp_store
+from sources import kexp_store
 
 API = "https://api.kexp.org/v2/plays/"
 UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"

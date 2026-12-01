@@ -1,20 +1,28 @@
-"""Build release-group -> release -> recording mapping from the MB core dump."""
+"""Build a release-group -> release -> recording mapping from the MB core dump.
+
+Used to resolve a source that only carries an album/release-group id, where the
+recording has to be found through the tracklist. KEXP resolves by recording MBID
+and Deezer by ISRC, so neither needs this; it is kept for album-only sources.
+
+Only the release groups you ask for are extracted — building the mapping for the
+whole dump is millions of rows — so pass a parquet with an ``album_mbid`` column.
+"""
 
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import duckdb
 import polars as pl
 
-from .. import config
+import config
 
 MB = config.MB_DIR
 DUMP = MB / "mbdump"
 ARCHIVE = MB / "mbdump.tar.bz2"
 OUT = MB / "release_group_tracks.parquet"
 SIMPLE = MB / "simple"
-CURRENT = config.THECURRENT_DIR / "tracks.parquet"
 
 FILES = ["release", "release_group", "medium", "track", "recording", "artist_credit"]
 FIELDS = {
@@ -90,11 +98,13 @@ def simplify():
             )
 
 
-def run():
+def run(wanted_path: Path):
     extract()
     simplify()
-    wanted = pl.read_parquet(CURRENT)["album_mbid"].drop_nulls().unique().to_list()
+    wanted = pl.read_parquet(wanted_path)["album_mbid"].drop_nulls().unique().to_list()
     wanted = [x for x in wanted if x]
+    if not wanted:
+        raise SystemExit(f"{wanted_path} has no album_mbid values")
     print("wanted release groups", len(wanted), flush=True)
     con = duckdb.connect()
     con.execute("SET memory_limit='8GB'")
@@ -130,4 +140,9 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--wanted", required=True,
+                    help="parquet with an album_mbid column (release-group GIDs)")
+    run(Path(ap.parse_args().wanted))

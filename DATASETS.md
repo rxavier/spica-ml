@@ -5,178 +5,210 @@ https://huggingface.co/datasets/rxavier/spica
 
 This document describes how the intermediate files are produced.
 
+Sources are **KEXP** and **Deezer editorial playlists**. The Current is not part
+of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
+artists covering half of them) and including it cost 22% on KEXP and 42% on
+Deezer, while adding nothing to KEXP when trained on its own.
+
+## Repository layout
+
+```text
+dataset/
+  data/            ab/  mb/  output/     local data, git-ignored
+  src/             the pipeline: ab/ dataset/ mb/ sources/ + config.py
+train/             the next-track ranker
+```
+
+`src/` holds the modules directly — there is no package directory to import
+through; run from `dataset/src` (or set `PYTHONPATH=dataset/src`).
+
 ## Pipeline
 
 ```text
-KEXP API / Deezer API / The Current CSVs
+KEXP API / Deezer API
         -> source/
 MB core + derived dumps
         -> source/mb/
 AcousticBrainz API/data
         -> source/ab/
-        -> raw/       source-keyed transitions/tracks
-        -> tracks.parquet + train/val/test.parquet
+        -> output/             assembled: source-keyed tracks, years, MBIDs
+        -> output/features/    joined with AB; tracks without features dropped
+        -> output/context/     context/positive rows, split 70/20/10
 ```
+
+The stages are one tree rather than separate directories, because each is the
+previous one joined with more data:
+
+| path | one row per | contents |
+|---|---|---|
+| `output/tracks.parquet` | track | source-keyed metadata, MB year, genres |
+| `output/tracks_unresolved.parquet` | track | failed MBID resolution — the join worklist |
+| `output/transitions.parquet` | adjacent pair | sequence membership, no split |
+| `output/features/tracks.parquet` | track | the above, plus the 71 AB dims |
+| `output/features/transitions.parquet` | adjacent pair | sequences broken at missing features, split assigned |
+| `output/context/{train,val,test}.parquet` | position | context window + positive |
 
 ## Source tables
 
 ### `source/kexp/plays.parquet`
 
-- Producer: `spica_transitions.sources.kexp.fetch()`
+- Producer: `sources.kexp.fetch()`
 - Input: KEXP v2 API
 - Output: one row per play
 - Key fields: `id`, `airdate`, `show_id`, `song`, `artist`, `recording_id`, `release_date`, `artist_ids`
-- SQLite intermediate: `data/kexp.sqlite` (`raw_pages`, `plays`)
-- SQLite is only an ingestion cache; it is not published or used for training.
+- SQLite intermediate: `data/kexp.sqlite` (`raw_pages`, `plays`); ingestion cache only, not published
 
 ### `source/deezer/{playlists,tracks}.parquet`
 
-- Producer: `spica_transitions.sources.deezer.run()`
+- Producer: `sources.deezer.run()`
 - Input: Deezer editorial playlists
 - Output: playlist metadata + ordered track rows with ISRC
 - SQLite intermediate: `data/deezer.sqlite`
-- User-created public playlists are excluded.
-- ISRC→MBID resolution is external to this source export.
-
-### `source/thecurrent/{tracks,transitions}.parquet`
-
-- Producer: `spica_transitions.sources.thecurrent.run()`
-- Input: The Current annual CSV playlists
-- Output: unique tracks + gap-split station sequences
-- MBID resolution: release-group + title, then release/title.
-- `year` comes from the source CSV at this stage; training uses MB years.
+- User-created public playlists are excluded
+- ISRC→MBID resolution is external to this source export
 
 ### `source/mb/recordings.parquet`
 
-- Producer: `spica_transitions.mb.mb_recordings`
+- Producer: `mb.mb_recordings`
 - Input: MusicBrainz core dump
 - Output: 41.1M recording rows (`mbid`, `title`, `artist`, normalized keys)
-- Used for artist/title MBID resolution.
+- Used for artist/title MBID resolution
 
 ### `source/mb/recording_years.parquet`
 
-- Producer: `spica_transitions.mb.mb_years`
+- Producer: `mb.mb_years`
 - Input: MB `release`, `release_country`, `medium`, `track`, `recording`, `release_status`
-- Output: recording MBID → earliest official release year.
-- No source-year fallback is used for training.
+- Output: recording MBID → earliest official release year
+- No source-year fallback is used for training
 
 ### `source/mb/recording_genres_full.parquet`
 
-- Producer: `spica_transitions.mb.mb_genres`
+- Producer: `mb.mb_genres`
 - Input: MB `genre`, `tag`, `recording_tag`, `recording`
-- Output: recording MBID → top 6 genre tags + vote sum.
+- Output: recording MBID → top 6 genre tags + vote sum
 
-### `source/mb/artist_genres_full.parquet`
+### `source/mb/artist_genres_full.parquet`, `artist_genres_alias_full.parquet`
 
-- Producer: `spica_transitions.mb.mb_genres`
-- Input: MB `artist_tag`, `artist`
-- Output: artist MBID → top 6 genres + vote sum.
-
-### `source/mb/artist_genres_alias_full.parquet`
-
-- Producer: `spica_transitions.mb.mb_genres`
-- Input: artist tags + `artist_alias`
-- Output: alias name → top 6 genres.
+- Producer: `mb.mb_genres`
+- Input: MB `artist_tag`, `artist`, `artist_alias`
+- Output: artist MBID → top 6 genres; alias name → top 6 genres
 
 ### `source/mb/release_group_tracks.parquet`
 
-- Producer: `spica_transitions.mb.mb_release_groups`
-- Input: MB release-group/release/medium/track/recording tables
-- Output: release-group GID → release → recording MBID + title.
-- Used to resolve The Current `album_mbid`.
+- Producer: `mb.mb_release_groups --wanted <parquet>`
+- Input: MB `release`, `release_group`, `medium`, `track`, `recording`, `artist_credit`
+- Output: release-group GID → release → recording MBID + title
+- Only the release groups listed in `--wanted` are extracted; building the whole
+  dump would be millions of rows
+- Kept for a source that carries only an album id (The Current used to). KEXP
+  resolves by recording MBID and Deezer by ISRC, so neither needs it
 
 ### `source/ab/highlevel_full.parquet`
 
-- Producer: `spica_transitions.ab.ab_highlevel`
+- Producer: `ab.ab_highlevel`
 - Input: AcousticBrainz high-level API, batched by 25 MBIDs
-- Output: 222,344 MBIDs × 71 dimensions.
-- Cache: `data/ab/highlevel_cache.sqlite`.
-- Missing MBIDs are absent; no imputation.
+- Output: MBIDs × 71 dimensions (18 classifiers)
+- Cache: `data/ab/highlevel_cache.sqlite`
+- Missing MBIDs are absent; no imputation
 
 ### `source/ab/lowlevel_full.parquet`
 
-- Producer: `spica_transitions.ab.ab_lowlevel` + `flatten_lowlevel`
+- Producer: `ab.ab_lowlevel` + `flatten_lowlevel`
 - Input: AcousticBrainz low-level API
-- Output: 213,002 MBIDs × full low-level vectors.
-- Cache: `data/ab/lowlevel_cache.sqlite`.
+- Output: MBIDs × full low-level vectors
+- Cache: `data/ab/lowlevel_cache.sqlite`
+- `data/ab/lowlevel_numeric.parquet` is the 527 numeric scalar columns extracted
+  from it, keyed by MBID; that is what the ranker consumes
 
-## Raw dataset
+## Assembled dataset
 
-### `raw/transitions.parquet`
+### `output/transitions.parquet`
 
-- Producer: `spica_transitions.dataset.build_dataset`
-- Input: KEXP plays, Deezer tracks, The Current sequences
-- Output: source-keyed transitions
-- Fields: `source`, `sequence_id`, `position`, `prev_id`, `next_id`, `same_artist`, `split`
-- Exactly **4,269,663** rows.
+- Producer: `dataset.build_dataset`
+- Input: KEXP plays, Deezer playlists
+- Fields: `source`, `sequence_id`, `position`, `prev_id`, `next_id`, `same_artist`
+- **No split column.** Splits are assigned in `build_features`, over whole
+  sequences, once tracks without features have been dropped — an earlier
+  year-based split existed here and was overwritten downstream, which made the
+  column misleading.
+- 2,156,184 rows (KEXP 2,078,337 · Deezer 77,847)
 
-### `raw/tracks.parquet`
+### `output/tracks.parquet`
 
-- Producer: `spica_transitions.dataset.build_dataset`
-- Output: **1,863,021** source-keyed tracks
-- Fields include artist/title/album/year/MBID/ISRC/genres/genre_source.
-- `id` is source-specific; no global track ID.
+- Producer: `dataset.build_dataset`
+- 1,801,703 source-keyed tracks (KEXP 1,742,145 · Deezer 59,558)
+- Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
+- `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
-## Feature/training dataset
+## Feature dataset
 
-### `tracks.parquet`
+### `output/features/tracks.parquet`
 
-- Producer: `spica_transitions.dataset.build_features`
-- Input: raw tracks/transitions + AB high-level
-- Output: **452,898** tracks with 71 AB dims
-- No album column.
-- Year is MB earliest official only.
+- Producer: `dataset.build_features`
+- Input: assembled tracks/transitions + AB high-level
+- Output: **420,778** tracks with all 71 AB dims (KEXP 406,592 · Deezer 14,186)
+- Year is MB earliest official only. Album is carried here; the context rows do
+  not include it
 
-### `train.parquet`, `val.parquet`, `test.parquet`
+### `output/features/transitions.parquet`
 
-- Producer: `spica_transitions.dataset.context_features`
-- Input: feature tracks/transitions
-- Output: context groups with 1 positive and up to 6 prior plays; negatives are **not** materialised
-- Context: max 6, min 1.
-- Context and positive tracks require non-empty artist/title, MB year, and 71 AB dims.
-- Genre is optional.
-- Splits: sequence-level hash, 70/20/10.
-- `build_features` assigns this split and **overwrites** the year-based split that
-  `build_dataset` writes into `raw/transitions.parquet` (KEXP by release year, The
-  Current by airplay year, Deezer by playlist hash). The raw splits are superseded
-  and must not be read as the training split. Sequences are additionally broken
-  where a track lacks AB features, so feature-split sequence ids carry a run
-  suffix (`<sequence>:<run>`).
-- Negatives: none. Mining is the trainer's responsibility. The previous revision
-  shipped 15 per row, sampled uniformly over distinct tracks (while positives are
-  frequency-weighted) with the hard types taken as the *farthest* tracks in
-  standardised AB space — both of which let a model win without using the context.
-  Recommended: in-batch sampling, or frequency-matched draws from `tracks.parquet`.
+- Producer: `dataset.build_features`
+- Input: assembled transitions, restricted to tracks with features
+- Sequences are **broken wherever a track lacks features**; runs shorter than 2
+  are dropped, so 2,156,184 assembled transitions become **418,400**
+- Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
+  else test (70/20/10 by sequence, not by row)
+- Sequence ids carry a run suffix (`<sequence>:<run>`) because of the breaks
 
-Counts:
+### `output/context/{train,val,test}.parquet`
+
+- Producer: `dataset.context_features`
+- Input: feature transitions + feature tracks
+- One row per position: up to 6 preceding tracks (`ctx`) and the positive next
+  track (`pos`), with ids, years and genres for both
+- No negatives are materialised: mining them is the trainer's job
+- Context is truncated at the first track missing from the catalogue; a track
+  lacking artist/title/MB year drops the row
 
 | split | rows |
 |---|---:|
-| train | 1,055,762 |
-| val | 300,760 |
-| test | 150,234 |
+| train | 256,547 |
+| val | 73,188 |
+| test | 36,593 |
 
 ## Rebuild
 
+There are two entry points, because the first stage needs data that is not
+shipped with the code.
+
+**From the sources** (needs the KEXP database, the Deezer tables and the MB/AB
+dumps present under `dataset/data/`):
+
 ```sh
-cd data
-uv venv .venv
-uv pip install -e .
-.venv/bin/python -m spica_transitions.build_all
+cd dataset/src
+uv sync
+uv run python -m dataset.build_dataset
+uv run python -m dataset.resolve_mbids
+cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
+uv run python -m dataset.fill_years
 ```
 
-`build_all` runs:
+**From the assembled dataset** (only `output/transitions.parquet`,
+`output/tracks.parquet` and the AB parquets are required — this is the part that
+still runs on a machine without the sources):
 
-`build_dataset` → `resolve_mbids` → `fill_years` → `build_features` → `context_features`
+```sh
+uv run python -m dataset.build_features      # output/ -> output/features/
+uv run python -m dataset.context_features    # -> output/context/
+```
 
-Separate upstream steps:
+Upstream MB and AB tables, run once per dump:
 
-- `spica_transitions.mb.mb_recordings`
-- `spica_transitions.mb.mb_years`
-- `spica_transitions.mb.mb_genres`
-- `spica_transitions.mb.mb_release_groups`
-- `spica_transitions.ab.ab_highlevel fetch/build`
-- `spica_transitions.ab.ab_lowlevel fetch`
-- `spica_transitions.ab.flatten_lowlevel`
+- `python -m mb.mb_recordings`
+- `python -m mb.mb_years`
+- `python -m mb.mb_genres`
+- `python -m ab.ab_highlevel fetch` / `build`
+- `python -m ab.ab_lowlevel fetch`
+- `python -m ab.flatten_lowlevel`
 
 Dumps default to `/media/tmp/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.

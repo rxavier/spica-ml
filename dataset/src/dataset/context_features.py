@@ -22,9 +22,9 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from .. import config
+import config
 
-SRC = config.FEATURE_DATASET
+SRC = config.FEATURES
 OUT = SRC / "context"
 
 

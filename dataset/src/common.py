@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import re
-import zlib
 
 import polars as pl
 
-from . import config
+import config
 
 PAT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _MAPS = None
@@ -16,10 +15,6 @@ _MAPS = None
 def k(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
-
-def split_hash(v):
-    h = zlib.crc32(str(v).encode()) % 10
-    return "train" if h < 8 else ("val" if h == 8 else "test")
 
 
 def _maps():

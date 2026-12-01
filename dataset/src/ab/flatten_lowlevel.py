@@ -8,7 +8,7 @@ import sqlite3
 
 import polars as pl
 
-from .. import config
+import config
 
 DB = config.AB_DIR / "lowlevel_cache.sqlite"
 PARTS = config.AB_DIR / "lowlevel_flat"

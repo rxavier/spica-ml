@@ -1,8 +1,12 @@
 # Run leaderboard
 
 Pooled evaluation, 257 candidates, test split, chance **0.0039**. All numbers are
-on the canonical `prep_v2` arrays (HF dataset revision `v2`), trained on
-`kexp deezer` only.
+on the `prep_v2` arrays (HF dataset revision `v2`), trained on `kexp deezer` only.
+
+**Historical:** these were measured before The Current was dropped from the
+dataset and before the `dataset/` tree was reorganised. The current dataset has
+no The Current rows, a 36,593-row test split, and needs `prepare` re-run before
+anything here can be reproduced.
 
 **Only runs after the candidate-pool fix are comparable.** Before it,
 `pooled_scores` drew candidates from the current batch instead of the split,

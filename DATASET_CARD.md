@@ -1,0 +1,108 @@
+---
+configs:
+  - config_name: default
+    data_files:
+      - split: train
+        path: context/train.parquet
+      - split: validation
+        path: context/val.parquet
+      - split: test
+        path: context/test.parquet
+---
+
+# spica
+
+A next-track ranking dataset built from real radio and playlist sequences.
+
+Each row is one position in a broadcast or playlist: the **context** — up to six
+tracks that preceded it, with their acoustic features and metadata — and the
+**track that followed**. The task it supports is: given what has been playing,
+which of these candidates comes next.
+
+Only the finished tables are published here. The source tables, the intermediate
+joins and the build code are not included; how they were assembled is described
+below.
+
+## Files
+
+- `context/train.parquet`, `context/val.parquet`, `context/test.parquet` — the
+  context groups, split 70/20/10
+- `features/tracks.parquet` — the catalogue: 420,778 tracks, each with the 71
+  AcousticBrainz high-level dims
+
+## Counts
+
+| | rows |
+|---|---:|
+| train | 256,547 |
+| validation | 73,188 |
+| test | 36,593 |
+| catalogue (`features/tracks.parquet`) | 420,778 |
+
+By source, in the training rows: KEXP 246,304 · Deezer 10,243.
+
+## Columns
+
+```text
+source, sequence_id, split
+ctx, pos
+ctx_ids, pos_id, ctx_len
+ctx_artist, ctx_title, ctx_year, ctx_genres
+pos_artist, pos_title, pos_year, pos_genres
+```
+
+- `ctx` — list of up to 6 × 71 floats, oldest first
+- `pos` — 71 floats
+- `ctx_ids`, `ctx_len`, and the metadata lists match `ctx`
+- `source` — `kexp` or `deezer`
+
+Every context and positive track has a non-empty artist and title, a MusicBrainz
+earliest-official release year, and all 71 feature dims. Genres are optional and
+may be an empty list. There is no album field.
+
+**No negatives are materialised.** Mining them is the trainer's job; see below.
+
+## How it was assembled
+
+1. **Sequences.** KEXP play-by-play from its public API, and Deezer editorial
+   playlists. Consecutive plays are kept only within a session — a gap of more
+   than 15 minutes starts a new sequence.
+2. **Identity.** Each source track is resolved to a MusicBrainz recording:
+   existing MBID first, then release-group plus title, then exact normalised
+   artist and title.
+3. **Year.** The earliest official MusicBrainz release year for that recording.
+   No source-reported year is used as a fallback.
+4. **Genres.** Top six tags, in precedence order: recording MBID → artist MBID →
+   canonical artist name → alias name.
+5. **Features.** AcousticBrainz high-level vectors, 71 dimensions across 18
+   Essentia classifiers. Tracks without features are dropped, which breaks
+   sequences — the resulting runs are treated as sequences of their own.
+6. **Context.** One row per position: up to six preceding tracks and the positive
+   next track. The context stops at the first track missing from the catalogue.
+7. **Split.** `crc32("<source>|<sequence>") % 10` over whole sequences: `< 7`
+   train, `< 9` validation, else test. No sequence straddles two splits.
+
+Two sources were deliberately excluded:
+
+- **89.3 The Current** — a tight rotation (28k distinct tracks over 800k plays,
+  270 artists covering half of them). Including it cost 22% on KEXP and 42% on
+  Deezer in evaluation, and its own rows mostly measure re-identification.
+- **ListenBrainz, NTS, WFMU** — not used.
+
+## Using it
+
+The candidate set is not part of the row. A common training setup is in-batch
+negatives: score each context against every positive in the batch, so all
+candidates are real next-tracks and no candidate-only prior (popularity,
+typicality) helps. If you mine negatives yourself, note that an earlier revision
+of this dataset shipped 15 per row drawn uniformly over distinct tracks, while
+positives follow play frequency, and with the hard types taken as the *farthest*
+tracks in feature space — both of which let a model rank by typicality without
+consulting the context. Sampling negatives from the same distribution as the
+positives, and excluding candidates that are recorded successors of the context's
+last track, avoids that.
+
+## Licence
+
+MIT for this dataset. The features derive from AcousticBrainz (CC0 data) and
+MusicBrainz (CC0); the source playlists remain the property of their stations.

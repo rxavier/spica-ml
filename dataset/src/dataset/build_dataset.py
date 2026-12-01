@@ -1,4 +1,10 @@
-"""Build the combined KEXP + Deezer + The Current source-keyed dataset."""
+"""Build the combined KEXP + Deezer source-keyed dataset.
+
+The Current is not included: it is a tight rotation (28k distinct tracks over
+800k plays, 270 artists covering half of them) and including it cost 22% on KEXP
+and 42% on Deezer in evaluation. Splits are not assigned here — ``build_features``
+does that over whole sequences once tracks without features are dropped.
+"""
 
 from __future__ import annotations
 
@@ -7,10 +13,10 @@ from collections import defaultdict
 
 import polars as pl
 
-from .. import config
-from ..common import genres_for, k, split_hash
+import config
+from common import genres_for, k
 
-OUT = config.FINAL_DATASET
+OUT = config.DATASET
 
 
 def run():
@@ -42,7 +48,6 @@ def run():
                     "prev_id": a["_key"],
                     "next_id": b["_key"],
                     "same_artist": k(a["artist"]) == k(b["artist"]),
-                    "split": b["_split"],
                 }
             )
 
@@ -53,7 +58,6 @@ def run():
             seq = []
         key = f"kexp:{r['recording_id']}" if r["recording_id"] else f"kexp:play:{r['id']}"
         yr = int(r["release_date"][:4]) if (r["release_date"] or "")[:4].isdigit() else None
-        sp = "test" if yr and yr >= 2025 else ("val" if yr == 2024 else "train")
         gs, how = genres_for(r["artist"], r["recording_id"], r["artist_ids"])
         tracks[key] = {
             "id": key,
@@ -71,7 +75,6 @@ def run():
             {
                 "_key": key,
                 "artist": r["artist"],
-                "_split": sp,
                 "airdate_ts": r["airdate_ts"],
                 "show_id": r["show_id"],
             }
@@ -90,7 +93,6 @@ def run():
     for pid, items in bypl.items():
         src = "deezer"
         seqid = f"{src}:{pid}"
-        sp = split_hash(pid)
         run = []
         for r in items:
             if not r["artist"] or not r["title"]:
@@ -125,38 +127,8 @@ def run():
                     "prev_id": a["_key"],
                     "next_id": b["_key"],
                     "same_artist": k(a["artist"]) == k(b["artist"]),
-                    "split": sp,
                 }
             )
-    # The Current
-    ct = pl.read_parquet(config.THECURRENT_DIR / "transitions.parquet")
-    ck = pl.read_parquet(config.THECURRENT_DIR / "tracks.parquet")
-    for r in ck.iter_rows(named=True):
-        gs, how = genres_for(r["artist"], r["mbid"], None)
-        tracks[r["id"]] = {
-            "id": r["id"],
-            "source": "thecurrent",
-            "artist": r["artist"],
-            "title": r["title"],
-            "album": r["album"],
-            "year": r.get("year"),
-            "mbid": r["mbid"],
-            "isrc": None,
-            "genres": gs,
-            "genre_source": how,
-        }
-    for r in ct.iter_rows(named=True):
-        trans.append(
-            {
-                "source": "thecurrent",
-                "sequence_id": r["sequence_id"],
-                "position": r["position"],
-                "prev_id": r["prev_id"],
-                "next_id": r["next_id"],
-                "same_artist": r["same_artist"],
-                "split": r["split"],
-            }
-        )
     tr = pl.DataFrame(trans, infer_schema_length=None)
     tk = pl.DataFrame(list(tracks.values()), infer_schema_length=None)
     tr = tr.sort(["source", "sequence_id", "position"])
@@ -171,10 +143,6 @@ def run():
     print(tr.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
     print("tracks", tk.height, flush=True)
     print(tk.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
-    print(
-        tr.group_by(["source", "split"]).agg(pl.len().alias("n")).sort(["source", "split"]),
-        flush=True,
-    )
 
 
 if __name__ == "__main__":

@@ -1,11 +1,7 @@
-data/*
-!data/spica_transitions/
-!data/spica_transitions/**
-!data/pyproject.toml
+dataset/data/*
 .venv/
-models/
-logs/
 __pycache__/
+.ruff_cache/
 *.pyc
 .env
 .spotify-token.json

@@ -16,7 +16,7 @@ import time
 
 import httpx
 
-from . import deezer_store
+from sources import deezer_store
 
 API = "https://api.deezer.com"
 UA = {"User-Agent": "spica-transitions/0.1 (local research)"}

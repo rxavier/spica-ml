@@ -1,4 +1,4 @@
-"""Cached full AB low-level JSON fetch for dataset MBIDs."""
+"""Cached AB high-level fetch for sequence MBIDs."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import time
 import httpx
 import polars as pl
 
-from .. import config
+import config
 
-DB = config.AB_DIR / "lowlevel_cache.sqlite"
-API = "https://acousticbrainz.org/api/v1/low-level"
+DB = config.AB_DIR / "highlevel_cache.sqlite"
+API = "https://acousticbrainz.org/api/v1/high-level"
 UA = {"User-Agent": "spica-transitions/0.1 (local research)"}
 BATCH = 25
 
@@ -24,27 +24,27 @@ def connect():
     c = sqlite3.connect(DB, timeout=60)
     c.execute("PRAGMA journal_mode=WAL")
     c.execute(
-        "CREATE TABLE IF NOT EXISTS lowlevel (mbid TEXT PRIMARY KEY, payload TEXT, fetched_at INTEGER)"
+        "CREATE TABLE IF NOT EXISTS highlevel (mbid TEXT PRIMARY KEY, payload TEXT, fetched_at INTEGER)"
     )
     c.commit()
     return c
 
 
 def wanted():
-    tk = pl.read_parquet(config.FINAL_DATASET / "tracks.parquet")
+    tk = pl.read_parquet(config.DATASET / "tracks.parquet")
     return sorted({m for m in tk["mbid"].to_list() if m})
 
 
 async def fetch(ids, concurrency=8):
     conn = connect()
-    done = {r[0] for r in conn.execute("select mbid from lowlevel")}
+    done = {r[0] for r in conn.execute("select mbid from highlevel")}
     todo = [m for m in ids if m not in done]
     print(f"mbids {len(ids):,}; cached {len(done):,}; todo {len(todo):,}", flush=True)
     sem = asyncio.Semaphore(concurrency)
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
     ok = missing = failed = 0
     async with httpx.AsyncClient(
-        headers=UA, timeout=90, limits=limits, follow_redirects=True
+        headers=UA, timeout=45, limits=limits, follow_redirects=True
     ) as client:
 
         async def one(batch):
@@ -74,14 +74,14 @@ async def fetch(ids, concurrency=8):
                         entry = data.get(mbid)
                         if not entry:
                             conn.execute(
-                                "INSERT OR REPLACE INTO lowlevel(mbid,payload,fetched_at) VALUES (?,?,?)",
+                                "INSERT OR REPLACE INTO highlevel(mbid,payload,fetched_at) VALUES (?,?,?)",
                                 (mbid, "", now),
                             )
                             missing += 1
                         else:
                             off = sorted(entry)[0]
                             conn.execute(
-                                "INSERT OR REPLACE INTO lowlevel(mbid,payload,fetched_at) VALUES (?,?,?)",
+                                "INSERT OR REPLACE INTO highlevel(mbid,payload,fetched_at) VALUES (?,?,?)",
                                 (mbid, json.dumps(entry[off]), now),
                             )
                             ok += 1
@@ -99,15 +99,41 @@ async def fetch(ids, concurrency=8):
     print("done", ok, missing, failed, flush=True)
 
 
+def build():
+    conn = connect()
+    rows = conn.execute("select mbid,payload from highlevel where payload!=''").fetchall()
+    sample = json.loads(rows[0][1])["highlevel"]
+    classes = []
+    for clf, obj in sample.items():
+        for cls in obj.get("all") or {}:
+            classes.append((clf, cls))
+    cols = [f"hl_{c}_{k}" for c, k in classes]
+    out = []
+    for mbid, payload in rows:
+        hl = json.loads(payload).get("highlevel") or {}
+        r = {"mbid": mbid}
+        for c, k in classes:
+            p = (hl.get(c) or {}).get("all") or {}
+            r[f"hl_{c}_{k}"] = p.get(k)
+        out.append(r)
+    df = pl.DataFrame(out, infer_schema_length=None)
+    p = config.AB_DIR / "highlevel_full.parquet"
+    df.write_parquet(p)
+    print("wrote", p, df.shape, "columns", len(cols))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("fetch",))
+    ap.add_argument("cmd", choices=("fetch", "build"))
     ap.add_argument("--limit", type=int)
     ap.add_argument("--concurrency", type=int, default=8)
     a = ap.parse_args()
-    ids = wanted()
-    ids = ids[: a.limit] if a.limit else ids
-    asyncio.run(fetch(ids, a.concurrency))
+    if a.cmd == "fetch":
+        ids = wanted()
+        ids = ids[: a.limit] if a.limit else ids
+        asyncio.run(fetch(ids, a.concurrency))
+    else:
+        build()
 
 
 if __name__ == "__main__":

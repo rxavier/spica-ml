@@ -7,10 +7,10 @@ from collections import defaultdict
 
 import polars as pl
 
-from .. import config
+import config
 
-SRC = config.FINAL_DATASET
-OUT = config.FEATURE_DATASET
+SRC = config.DATASET
+OUT = config.FEATURES
 HL = config.AB_DIR / "highlevel_full.parquet"
 
 

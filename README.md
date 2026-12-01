@@ -13,22 +13,47 @@ processed Parquet artifacts.
 
 ## Layout
 
-- `data/spica_transitions/` — source ingestion, MB/AB enrichment, dataset builders
-- `data/pyproject.toml` — data pipeline dependencies
-- local data, caches, and exports are git-ignored
+- `dataset/src/` — source ingestion, MB/AB enrichment, dataset builders (modules
+  directly, no package wrapper)
+- `dataset/data/` — `ab/`, `mb/`, `output/`; git-ignored
+- `dataset/src/pyproject.toml` — pipeline dependencies
+- `train/` — next-track ranker: preparation, training, evaluation, export
 
 Intermediate datasets and their producers: [`DATASETS.md`](DATASETS.md).
+Training results and the run leaderboard: [`train/RESULTS.md`](train/RESULTS.md).
 
-Training code will live in `train/` later.
+Sources in the dataset are **KEXP** and **Deezer editorial playlists**. The Current
+was dropped: it is a tight rotation whose inclusion cost 22% on KEXP and 42% on
+Deezer in evaluation.
 
-## Run
+## Environments
+
+Two independent projects, each with its own environment — the pipeline produces
+parquet, the trainer consumes it, and neither imports the other:
 
 ```sh
-cd data
-uv venv .venv
-uv pip install -e .
-.venv/bin/python -m spica_transitions.build_all
+cd dataset/src && uv sync     # duckdb, polars, httpx, ...
+cd train       && uv sync     # torch, numpy, pyarrow, ...
 ```
 
-MB/AB dumps are read from `SPICA_DUMP_DIR` (default:
-`/media/tmp/spica-transition-dumps`).
+## Run the pipeline
+
+From the sources (needs the KEXP database, Deezer tables and MB/AB dumps under
+`dataset/data/`):
+
+```sh
+cd dataset/src
+uv run python -m dataset.build_dataset
+uv run python -m dataset.resolve_mbids
+cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
+uv run python -m dataset.fill_years
+```
+
+From the assembled dataset (no sources needed):
+
+```sh
+uv run python -m dataset.build_features      # -> dataset/data/output/features/
+uv run python -m dataset.context_features    # -> dataset/data/output/context/
+```
+
+Dumps default to `/media/tmp/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.

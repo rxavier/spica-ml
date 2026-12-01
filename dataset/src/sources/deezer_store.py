@@ -10,7 +10,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .. import config
+import config
 
 PATH = config.DEEZER_DB
 

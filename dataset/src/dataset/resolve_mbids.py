@@ -1,12 +1,12 @@
-"""Resolve missing MBIDs in final_v3 tracks from the full MB recording index."""
+"""Resolve missing MBIDs in the assembled tracks from the MB recording index."""
 
 from __future__ import annotations
 
 import duckdb
 
-from .. import config
+import config
 
-OUT = config.FINAL_DATASET / "tracks_resolved.parquet"
+OUT = config.DATASET / "tracks_resolved.parquet"
 
 
 def run():
@@ -24,7 +24,7 @@ def run():
     COPY (
       SELECT t.* EXCLUDE (mbid),
              CASE WHEN t.mbid IS NULL OR t.mbid='' THEN l.mbid ELSE t.mbid END AS mbid
-      FROM read_parquet('{config.FINAL_DATASET / "tracks.parquet"}') t
+      FROM read_parquet('{config.DATASET / "tracks.parquet"}') t
       LEFT JOIN lookup l
         ON l.akey = lower(regexp_replace(t.artist, '[^a-z0-9]+', ' ', 'g'))
        AND l.tkey = lower(regexp_replace(t.title, '[^a-z0-9]+', ' ', 'g'))

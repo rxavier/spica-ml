@@ -1,7 +1,7 @@
 [project]
 name = "spica-transitions"
 version = "0.1.0"
-description = "Spica transition dataset pipeline: KEXP, Deezer, The Current, AcousticBrainz, MusicBrainz"
+description = "Spica transition dataset pipeline: KEXP, Deezer, AcousticBrainz, MusicBrainz"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb",
@@ -25,9 +25,8 @@ target-version = "py312"
 select = ["E", "F", "I", "UP"]
 ignore = ["E501"]
 
-[tool.setuptools]
-package-dir = {"" = "."}
-
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["spica_transitions*"]
+# Run from this directory: the modules are top-level, not an installed package.
+#   cd dataset/src && uv sync
+#   uv run python -m dataset.build_features   (see DATASETS.md for the full order)
+[tool.uv]
+package = false

@@ -6,7 +6,7 @@ import subprocess
 
 import duckdb
 
-from .. import config
+import config
 
 ARCHIVE = config.DUMP_DIR / "mb/mbdump.tar.bz2"
 DERIVED = config.DUMP_DIR / "mb/mbdump-derived.tar.bz2"

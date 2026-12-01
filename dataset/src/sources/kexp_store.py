@@ -1,6 +1,6 @@
 import sqlite3
 
-from .. import config
+import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS raw_pages (
