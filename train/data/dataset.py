@@ -61,7 +61,7 @@ class SplitData(Dataset):
         ll_path = (prep or config.PREP) / "pool" / "lowlevel.f32.npy"
         if not ll_path.exists():
             raise FileNotFoundError(
-                f"{ll_path} missing: rebuild with train.data.prepare --lowlevel <parquet>"
+                f"{ll_path} missing: rebuild with train.data.prepare (the catalogue carries ll_* inline)"
             )
         self.lowlevel = np.load(ll_path, mmap_mode="r")
         self.ll_mean = np.asarray(self.meta["lowlevel_mean"], dtype=np.float32)

@@ -22,23 +22,28 @@ Point `SPICA_WORK` somewhere with room for a few GB.
 
 ## Data
 
-Input is the published dataset (`rxavier/spica`, revision `v2`): per row a
-context of up to six tracks and the positive next track, plus `tracks.parquet`
-holding the catalogue with 71 AcousticBrainz dims per track.
+Input is the published dataset (`rxavier/spica`): per row a context of up to six
+tracks and the positive next track, plus `features/tracks.parquet` — the
+catalogue, one row per recording, carrying both AcousticBrainz levels (71
+high-level, 527 lowlevel) and the metadata.
 
 The dataset carries **no negatives**. Mining them is the trainer's job, so the
 data stays a description of what was played rather than a sampling policy.
 
 ```sh
-python -m train.data.prepare --data-dir dataset/data/output \
-    --prep-dir $SPICA_PREP --lowlevel dataset/data/ab/lowlevel_numeric.parquet
+python -m train.data.prepare --data-dir dataset/data/output --prep-dir $SPICA_PREP
 python -m train.data.splits  --prep $SPICA_PREP
 ```
 
 `prepare` decodes the parquet into memmapped arrays — context and positive, the
-catalogue pool, artist/genre vocabularies — in about 13 seconds for the full
-dataset (3.7 GB). `splits` adds the cold-start mask, the unseen-track mask and
+catalogue pool, artist/genre vocabularies — in about 10 seconds for the full
+dataset (0.9 GB). `splits` adds the cold-start mask, the unseen-track mask and
 the artist→OOV remap. Both are disposable: delete and rebuild.
+
+The unseen-track mask became meaningful when the catalogue started keying on
+recordings: 18% of test positives are tracks that never appear in training
+(2,407 of 36,593 rows are cold-start too). While ids were per play it read 62%,
+mostly because the same recording carried a different id in each split.
 
 Reading parquet per training item is not an option: a random row costs ~109 ms
 because a row group must be decoded, against 0.011 ms for a memmap slice. The
@@ -69,7 +74,8 @@ changes test R@1 by less than the noise (.0171 vs .0167). They matter for small
 libraries, where anchors and tracks repeat far more than in a radio catalogue.
 
 Model: a shared track encoder (AB 71 → MLP, artist embedding 64d with OOV id 0,
-year scalar, genre multi-hot, optionally 527 lowlevel dims) → a pooled context
+year scalar, genre multi-hot, optionally 527 lowlevel dims read from the
+catalogue) → a pooled context
 summary → a score head over `[candidate, summary, candidate * summary]`.
 
 An optional context transformer with candidate cross-attention sits on top

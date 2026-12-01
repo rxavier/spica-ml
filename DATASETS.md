@@ -32,7 +32,7 @@ MB core + derived dumps
 AcousticBrainz API/data
         -> source/ab/
         -> output/             assembled: source-keyed tracks, years, MBIDs
-        -> output/features/    joined with AB; tracks without features dropped
+        -> output/features/    joined with both AB levels; plays collapsed to recordings
         -> output/context/     context/positive rows, split 70/20/10
 ```
 
@@ -44,7 +44,7 @@ previous one joined with more data:
 | `output/tracks.parquet` | track | source-keyed metadata, MB year, genres |
 | `output/tracks_unresolved.parquet` | track | failed MBID resolution — the join worklist |
 | `output/transitions.parquet` | adjacent pair | sequence membership, no split |
-| `output/features/tracks.parquet` | track | the above, plus the 71 AB dims |
+| `output/features/tracks.parquet` | recording | the above, plus 71 high-level and 527 lowlevel dims |
 | `output/features/transitions.parquet` | adjacent pair | sequences broken at missing features, split assigned |
 | `output/context/{train,val,test}.parquet` | position | context window + positive |
 
@@ -118,7 +118,8 @@ previous one joined with more data:
 - Output: MBIDs × full low-level vectors
 - Cache: `data/ab/lowlevel_cache.sqlite`
 - `data/ab/lowlevel_numeric.parquet` is the 527 numeric scalar columns extracted
-  from it, keyed by MBID; that is what the ranker consumes
+  from it, keyed by MBID; `build_features` joins it into the catalogue, so the
+  published tracks table carries both AB levels
 
 ## Assembled dataset
 
@@ -145,8 +146,18 @@ previous one joined with more data:
 ### `output/features/tracks.parquet`
 
 - Producer: `dataset.build_features`
-- Input: assembled tracks/transitions + AB high-level
-- Output: **420,778** tracks with all 71 AB dims (KEXP 406,592 · Deezer 14,186)
+- Input: assembled tracks/transitions, AB high-level and AB lowlevel
+- Output: **162,749 recordings** (KEXP 149,769 · Deezer 12,980), 606 columns
+- **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
+  track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
+  of plays, and essentially all of them before 2020 — so one recording was spread
+  over many rows until MBID resolution gave it an identity. Those rows are
+  indistinguishable to a ranker (same MBID means the same feature vector), so
+  they are collapsed here: 420,778 play rows become 162,749 recordings. The 211
+  transitions that are back-to-back plays of one recording become self-transitions
+  and are kept — a station repeating a track is real
+- Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
+  `genres`), 71 `hl_*` high-level dims, 527 `ll_*` lowlevel dims
 - Year is MB earliest official only. Album is carried here; the context rows do
   not include it
 
@@ -156,6 +167,7 @@ previous one joined with more data:
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
   are dropped, so 2,156,184 assembled transitions become **418,400**
+- Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
 - Sequence ids carry a run suffix (`<sequence>:<run>`) because of the breaks

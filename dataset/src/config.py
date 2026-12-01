@@ -10,6 +10,10 @@ DEEZER_DB = DATA / "deezer.sqlite"
 DEEZER_DIR = DATA / "deezer"
 AB_DIR = DATA / "ab"
 MB_DIR = DATA / "mb"
+# The 527 numeric lowlevel descriptors, keyed by MBID; joined into the catalogue
+# by build_features, so the published tracks.parquet carries both AB levels.
+LOWLEVEL = AB_DIR / "lowlevel_numeric.parquet"
+LOWLEVEL_DIM = 527
 # The output tree, one directory per join:
 #   output/             assembled from the sources: source-keyed tracks, years, MBIDs
 #   output/features/    after joining AcousticBrainz; only tracks with all 71 dims

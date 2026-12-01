@@ -21,7 +21,6 @@ WORK = Path(os.environ.get("SPICA_WORK", Path.cwd() / "work")).expanduser()
 RAW = Path(os.environ.get("SPICA_RAW", WORK / "data")).expanduser()
 PREP = Path(os.environ.get("SPICA_PREP", WORK / "prep")).expanduser()
 RUNS = Path(os.environ.get("SPICA_RUNS", WORK / "runs")).expanduser()
-LOWLEVEL = Path(os.environ["SPICA_LOWLEVEL"]).expanduser() if os.environ.get("SPICA_LOWLEVEL") else None
 
 SPLITS = ("train", "val", "test")
 

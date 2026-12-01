@@ -7,8 +7,10 @@ here has to know how a negative is chosen.
 
 Run once on the machine that holds the data::
 
-    python -m train.data.prepare --data-dir dataset/data/output \
-        --prep-dir $SPICA_PREP --lowlevel dataset/data/ab/lowlevel_numeric.parquet
+    python -m train.data.prepare --data-dir dataset/data/output --prep-dir $SPICA_PREP
+
+The catalogue carries everything a track needs — metadata, the 71 high-level
+dims and the 527 lowlevel dims — so one download is all the input there is.
 
 Output: a catalogue pool plus, per split, context/positive arrays. Peak memory is
 one row group (~1 GB); the writers are memmapped.
@@ -192,38 +194,38 @@ def build_vocab(artist_counts: Counter, genre_counts: Counter, min_artist: int,
 # ----------------------------------------------------------------------- pool
 
 
-def write_lowlevel(meta: dict, pool_ids: list[str]) -> None:
-    """Attach the numeric lowlevel vector to every catalogue track, by MBID."""
-    path = config.LOWLEVEL
-    if not path or not Path(path).exists():
-        print("  lowlevel: source not configured, skipping", flush=True)
-        return
-    t = pq.read_table(TRACKS_FILE, columns=["id", "mbid"])
-    id_to_mbid = dict(zip(t.column("id").to_pylist(), t.column("mbid").to_pylist()))
-    ll = pq.read_table(path)
-    names = [n for n in ll.column_names if n != "mbid"]
+def write_lowlevel(meta: dict, rows: int) -> None:
+    """The catalogue's lowlevel block, one row per pool entry, in file order.
+
+    The catalogue carries lowlevel inline (``ll_`` columns, joined by MBID in
+    build_features), so this is a straight column read: no second file, and
+    nothing that can be missing.
+    """
+    names = [n for n in pq.ParquetFile(TRACKS_FILE).schema_arrow.names if n.startswith("ll_")]
     if len(names) != config.LOWLEVEL_DIM:
-        raise SystemExit(f"{path} has {len(names)} columns, config expects {config.LOWLEVEL_DIM}")
-    row_of = {m: i for i, m in enumerate(ll.column("mbid").to_pylist())}
-    idx = np.array([row_of.get(id_to_mbid.get(pid) or "", -1) for pid in pool_ids], dtype=np.int64)
+        raise SystemExit(f"{TRACKS_FILE} has {len(names)} ll_ columns, "
+                         f"config expects {config.LOWLEVEL_DIM}")
+    t = pq.read_table(TRACKS_FILE, columns=names)
+    if t.num_rows != rows:
+        raise SystemExit(f"{TRACKS_FILE} has {t.num_rows:,} rows, pool has {rows:,}")
 
     # Some lowlevel descriptors are undefined for some tracks (NaN) or overflow
     # float32. Replace each with its column mean, so "missing" standardises to 0
     # rather than becoming inf and poisoning the training batch.
-    block = np.empty((len(names), ll.num_rows), dtype=np.float32)
+    out = np.empty((rows, len(names)), dtype=np.float32)
+    filled = 0
     for k, name in enumerate(names):
-        vals = np.asarray(ll.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
+        vals = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
         finite = np.isfinite(vals)
-        fill = float(vals[finite].mean()) if finite.any() else 0.0
-        block[k] = np.where(finite, vals, fill)
+        if not finite.all():
+            filled += int((~finite).sum())
+            vals = np.where(finite, vals, float(vals[finite].mean()) if finite.any() else 0.0)
+        out[:, k] = vals
 
-    out = np.zeros((len(pool_ids), len(names)), dtype=np.float32)
-    keep = idx >= 0
-    out[keep] = block[:, idx[keep]].T
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
-    meta["lowlevel"] = {"columns": names, "tracks_missing": int((~keep).sum())}
-    print(f"  lowlevel: {len(names)} dims, {int(keep.sum()):,} tracks, "
-          f"{int((~keep).sum()):,} missing", flush=True)
+    meta["lowlevel"] = {"columns": names, "non_finite": filled}
+    print(f"  lowlevel: {len(names)} dims, {rows:,} tracks, "
+          f"{filled:,} non-finite values filled", flush=True)
 
 
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:
@@ -372,8 +374,6 @@ def main() -> None:
     ap.add_argument("--min-artist-count", type=int, default=10)
     ap.add_argument("--min-genre-count", type=int, default=20)
     ap.add_argument("--n-genres", type=int, default=config.N_GENRES)
-    ap.add_argument("--lowlevel", default=None,
-                    help="parquet of numeric lowlevel columns (mbid + N float32)")
     args = ap.parse_args()
 
     global SPLIT_DIR, TRACKS_FILE
@@ -381,8 +381,6 @@ def main() -> None:
     config.PREP = Path(args.prep_dir)
     SPLIT_DIR = config.RAW / "context"
     TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
-    if args.lowlevel:
-        config.LOWLEVEL = Path(args.lowlevel)
     config.PREP.mkdir(parents=True, exist_ok=True)
 
     print("counting vocabularies over train", flush=True)
@@ -409,7 +407,7 @@ def main() -> None:
         pool_ids = t_ids.column("id").to_pylist()
         write_pool(meta, artists, genres, pool_ids)
         print(f"pool: {meta['pool']['rows']} tracks", flush=True)
-        write_lowlevel(meta, pool_ids)
+        write_lowlevel(meta, meta['pool']['rows'])
     else:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
         meta["pool"] = json.loads((config.PREP / "meta.json").read_text())["pool"]

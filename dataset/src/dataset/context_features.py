@@ -25,7 +25,7 @@ import polars as pl
 import config
 
 SRC = config.FEATURES
-OUT = SRC / "context"
+OUT = config.CONTEXT
 
 
 def artist_key(s):
@@ -37,8 +37,12 @@ def genre_key(s):
 
 
 def load():
-    tk = pl.read_parquet(SRC / "tracks.parquet")
-    cols = [c for c in tk.columns if c.startswith("hl_")]
+    # Only the high-level block is needed here; the catalogue also carries 527
+    # lowlevel dims, which are not worth decoding to build contexts.
+    cols = [c for c in pl.scan_parquet(SRC / "tracks.parquet").collect_schema().names()
+            if c.startswith("hl_")]
+    tk = pl.read_parquet(SRC / "tracks.parquet",
+                         columns=["id", "artist", "title", "year", "genres"] + cols)
     feats = {}
     info = {}
     for r in tk.iter_rows(named=True):

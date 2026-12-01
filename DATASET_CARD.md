@@ -27,8 +27,8 @@ below.
 
 - `context/train.parquet`, `context/val.parquet`, `context/test.parquet` — the
   context groups, split 70/20/10
-- `features/tracks.parquet` — the catalogue: 420,778 tracks, each with the 71
-  AcousticBrainz high-level dims
+- `features/tracks.parquet` — the catalogue: 162,749 recordings, each with
+  AcousticBrainz features at both levels (71 high-level, 527 lowlevel)
 
 ## Counts
 
@@ -37,7 +37,7 @@ below.
 | train | 256,547 |
 | validation | 73,188 |
 | test | 36,593 |
-| catalogue (`features/tracks.parquet`) | 420,778 |
+| catalogue (`features/tracks.parquet`) | 162,749 |
 
 By source, in the training rows: KEXP 246,304 · Deezer 10,243.
 
@@ -55,10 +55,17 @@ pos_artist, pos_title, pos_year, pos_genres
 - `pos` — 71 floats
 - `ctx_ids`, `ctx_len`, and the metadata lists match `ctx`
 - `source` — `kexp` or `deezer`
+- `ctx_ids` entries and `pos_id` are catalogue ids: `<source>:<mbid>`
+
+The catalogue has one row per recording. Besides the same metadata fields
+(`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`, `genres`) it
+carries **71 `hl_*` high-level dims** (18 Essentia classifiers) and **527
+`ll_*` lowlevel dims** (the numeric descriptors from the same AcousticBrainz
+extraction). Both levels join to the context rows by id.
 
 Every context and positive track has a non-empty artist and title, a MusicBrainz
-earliest-official release year, and all 71 feature dims. Genres are optional and
-may be an empty list. There is no album field.
+earliest-official release year, and all 71 high-level dims. Genres are optional
+and may be an empty list. There is no album field on the context rows.
 
 **No negatives are materialised.** Mining them is the trainer's job; see below.
 
@@ -74,12 +81,21 @@ may be an empty list. There is no album field.
    No source-reported year is used as a fallback.
 4. **Genres.** Top six tags, in precedence order: recording MBID → artist MBID →
    canonical artist name → alias name.
-5. **Features.** AcousticBrainz high-level vectors, 71 dimensions across 18
-   Essentia classifiers. Tracks without features are dropped, which breaks
+5. **Features.** AcousticBrainz vectors at both levels: 71 high-level
+   dimensions across 18 Essentia classifiers, and 527 lowlevel numeric
+   descriptors. Tracks without high-level features are dropped, which breaks
    sequences — the resulting runs are treated as sequences of their own.
-6. **Context.** One row per position: up to six preceding tracks and the positive
+6. **Recordings, not plays.** A play is one broadcast of a track; a recording is
+   the track itself. KEXP only supplies a MusicBrainz recording id for about a
+   quarter of its plays (almost none before 2020), so plays were keyed by their
+   own id and only resolved to a recording afterwards — one recording can end up
+   spread over hundreds of rows. Those rows have identical features and cannot be
+   told apart, so the catalogue keeps one row per recording: 420,778 play rows
+   become 162,749 recordings. Transitions name recordings too, and the few
+   back-to-back repeats of one recording are kept as self-transitions.
+7. **Context.** One row per position: up to six preceding tracks and the positive
    next track. The context stops at the first track missing from the catalogue.
-7. **Split.** `crc32("<source>|<sequence>") % 10` over whole sequences: `< 7`
+8. **Split.** `crc32("<source>|<sequence>") % 10` over whole sequences: `< 7`
    train, `< 9` validation, else test. No sequence straddles two splits.
 
 Two sources were deliberately excluded:

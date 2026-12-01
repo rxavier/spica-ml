@@ -1,4 +1,9 @@
-"""Build the v3 KEXP+Deezer+The Current feature dataset."""
+"""Join AcousticBrainz features and collapse the assembled plays to recordings.
+
+The output of this stage is the dataset: one row per recording, carrying both AB
+levels, plus the transitions between recordings. ``output/`` keeps the per-play
+rows it was assembled from.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ import config
 SRC = config.DATASET
 OUT = config.FEATURES
 HL = config.AB_DIR / "highlevel_full.parquet"
+LL = config.LOWLEVEL
 
 
 def split_for(source, seq):
@@ -24,6 +30,41 @@ def load_highlevel():
     cols = [c for c in f.columns if c.startswith("hl_")]
     h = {r["mbid"]: tuple(r[c] for c in cols) for r in f.iter_rows(named=True)}
     return cols, h
+
+
+def recording_id(source: str, mbid: str) -> str:
+    """The catalogue's key: a recording within a source.
+
+    Ingest keyed a track by its play id whenever KEXP had no recording_id at
+    fetch time (73% of plays), and MBID resolution happened afterwards, so one
+    recording can be spread over hundreds of rows. They are the same candidate:
+    same mbid means the same feature vector, so no model can tell them apart.
+    """
+    return f"{source}:{mbid}"
+
+
+def collapse(tk2: pl.DataFrame) -> pl.DataFrame:
+    """One row per (source, recording), deterministically the lowest play id."""
+    tk2 = tk2.sort(["source", "mbid", "id"]).with_columns(
+        pl.format("{}:{}", pl.col("source"), pl.col("mbid")).alias("id")
+    )
+    return tk2.unique(subset=["source", "mbid"], keep="first", maintain_order=True)
+
+
+def attach_lowlevel(tk3: pl.DataFrame, path) -> int:
+    """Join the 527 numeric lowlevel descriptors, prefixed ll_ to match hl_."""
+    names = [n for n in pl.scan_parquet(LL).collect_schema().names() if n != "mbid"]
+    if len(names) != config.LOWLEVEL_DIM:
+        raise SystemExit(f"{LL} has {len(names)} lowlevel columns, config expects "
+                         f"{config.LOWLEVEL_DIM}")
+    renamed = {n: f"ll_{n}" for n in names}
+    (tk3.lazy()
+        .join(pl.scan_parquet(LL).rename(renamed), on="mbid", how="left")
+        .sink_parquet(path))
+    missing = pl.scan_parquet(path).select(
+        pl.col(f"ll_{names[0]}").is_null().sum()
+    ).collect().item()
+    return int(missing)
 
 
 def run():
@@ -105,13 +146,31 @@ def run():
         d.update(dict(zip(cols, vals)))
         rows.append(d)
     tk2 = pl.DataFrame(rows, infer_schema_length=None)
+
+    # Collapse plays onto recordings before anything else reads the ids.
+    play_to_recording = {
+        pid: recording_id(src, mb)
+        for pid, src, mb in zip(
+            tk2["id"].to_list(), tk2["source"].to_list(), tk2["mbid"].to_list()
+        )
+    }
+    tr2 = tr2.with_columns(
+        pl.col(c).replace_strict(play_to_recording, default=pl.col(c)).alias(c)
+        for c in ("prev_id", "next_id")
+    )
+    plays = tk2.height
+    tk3 = collapse(tk2)
+
     OUT.mkdir(parents=True, exist_ok=True)
     tr2.write_parquet(OUT / "transitions.parquet")
-    tk2.write_parquet(OUT / "tracks.parquet")
-    print("transitions", tr2.height, "tracks", tk2.height, flush=True)
+    missing = attach_lowlevel(tk3, OUT / "tracks.parquet")
+    print(f"collapsed {plays:,} plays into {tk3.height:,} recordings", flush=True)
+    print(f"tracks {tk3.height:,} rows, {len(tk3.columns) + config.LOWLEVEL_DIM} columns, "
+          f"lowlevel missing {missing:,}", flush=True)
+    print("transitions", tr2.height, flush=True)
     print(tr2.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
     print(tr2.group_by("split").agg(pl.len().alias("n")).sort("split"), flush=True)
-    print(tk2.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
+    print(tk3.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
 
 
 if __name__ == "__main__":
