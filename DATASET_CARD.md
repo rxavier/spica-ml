@@ -34,12 +34,13 @@ below.
 
 | | rows |
 |---|---:|
-| train | 283,183 |
-| validation | 80,748 |
-| test | 40,409 |
-| catalogue (`features/tracks.parquet`) | 186,215 |
+| train | 293,611 |
+| validation | 83,424 |
+| test | 41,969 |
+| catalogue (`features/tracks.parquet`) | 194,537 |
 
-By source, in the training rows: KEXP 246,304 · BBC 26,636 · Deezer 10,243.
+By source, in the training rows: KEXP 246,304 · BBC 6 Music 26,861 · Deezer
+10,243 · Radio 1 6,611 · Radio 2 3,592.
 
 ## Columns
 
