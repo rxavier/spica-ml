@@ -49,29 +49,30 @@ def run() -> None:
     new_trans: list[dict] = []
     seq_count = 0
 
-    for g in plays.sort(["airdate", "pid", "position"]).partition_by(
-            ["airdate", "pid"], maintain_order=True):
+    for g in plays.sort(["station", "airdate", "pid", "position"]).partition_by(
+            ["station", "airdate", "pid"], maintain_order=True):
         rows = g.to_dicts()
         for run_no, chunk in enumerate(runs(rows)):
             if len(chunk) < 2:
                 continue
             seq_count += 1
-            seqid = f"bbc:{chunk[0]['airdate']}:{chunk[0]['pid']}:{run_no}"
+            station = chunk[0]["station"]
+            seqid = f"{station}:{chunk[0]['airdate']}:{chunk[0]['pid']}:{run_no}"
             ids = []
             for r in chunk:
-                key = f"bbc:{k(r['artist'])}:{k(r['title'])}"
+                key = f"{station}:{k(r['artist'])}:{k(r['title'])}"
                 ids.append(key)
                 if key not in new_tracks:
                     gs, how = genres_for(r["artist"], None, r["artist_mbid"])
                     new_tracks[key] = {
-                        "id": key, "source": "bbc", "artist": r["artist"],
+                        "id": key, "source": station, "artist": r["artist"],
                         "title": r["title"], "album": None, "year": None,
                         "mbid": None, "isrc": None, "genres": gs, "genre_source": how,
                     }
             for i in range(1, len(chunk)):
                 a, b = chunk[i - 1], chunk[i]
                 new_trans.append({
-                    "source": "bbc", "sequence_id": seqid, "position": i,
+                    "source": station, "sequence_id": seqid, "position": i,
                     "prev_id": ids[i - 1], "next_id": ids[i],
                     "same_artist": k(a["artist"]) == k(b["artist"]),
                 })
@@ -82,10 +83,9 @@ def run() -> None:
     tdf = pl.DataFrame(list(new_tracks.values()), infer_schema_length=None)
     rdf = pl.DataFrame(new_trans, infer_schema_length=None)
 
-    tracks = pl.concat([tracks.filter(pl.col("source") != "bbc"), tdf],
-                       how="diagonal_relaxed")
-    trans = pl.concat([trans.filter(pl.col("source") != "bbc"), rdf],
-                      how="diagonal_relaxed")
+    keep = ~pl.col("source").str.starts_with("bbc")
+    tracks = pl.concat([tracks.filter(keep), tdf], how="diagonal_relaxed")
+    trans = pl.concat([trans.filter(keep), rdf], how="diagonal_relaxed")
     tracks.write_parquet(OUT / "tracks.parquet")
     trans.write_parquet(OUT / "transitions.parquet")
 

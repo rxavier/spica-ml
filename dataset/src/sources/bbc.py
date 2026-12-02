@@ -30,7 +30,7 @@ from sources import bbc_store
 UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
 BASE = "https://www.bbc.co.uk"
 # Spotify-style station pids; 6 Music is the one with an indie/alternative remit.
-STATIONS = {"bbc6": "p00fzl65"}
+STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v"}
 CONCURRENCY = 4
 PID = re.compile(r"/programmes/([a-z0-9]{7,10})")
 
@@ -65,9 +65,10 @@ async def _get(client, sem, url):
 async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
     stations = stations or STATIONS
     conn = bbc_store.connect()
-    done_days = {r[0] for r in conn.execute("select airdate from schedules")}
-    days = [(s, d) for s in stations for d in _dates(start, end) if d.isoformat() not in done_days]
-    print(f"days to fetch: {len(days):,} (cached: {len(done_days):,})", flush=True)
+    done = {(r[0], r[1]) for r in conn.execute("select station, airdate from schedules")}
+    days = [(s, d) for s in stations for d in _dates(start, end)
+            if (s, d.isoformat()) not in done]
+    print(f"days to fetch: {len(days):,} (cached: {len(done):,})", flush=True)
 
     sem = asyncio.Semaphore(CONCURRENCY)
     limits = httpx.Limits(max_connections=CONCURRENCY, max_keepalive_connections=CONCURRENCY)
@@ -79,22 +80,20 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
             body = await _get(client, sem, url)
             if body:
                 with conn:
-                    conn.execute("insert or replace into schedules values (?,?,?)",
-                                 (d.isoformat(), int(time.time()), body))
+                    conn.execute("insert or replace into schedules values (?,?,?,?)",
+                                 (station, d.isoformat(), int(time.time()), body))
                 fetched += 1
             if fetched % 25 == 0 and fetched:
                 print(f"  schedules {fetched}/{len(days)}", flush=True)
             await asyncio.sleep(0.1)
 
         have = {r[0] for r in conn.execute("select pid from segments")}
-        pids = []
-        for station, d in days:
-            row = conn.execute("select body from schedules where airdate=?",
-                               (d.isoformat(),)).fetchone()
-            if not row:
-                continue
-            pids += [p for p in set(PID.findall(row[0])) if p not in have]
-        pids = sorted(set(pids))
+        pids: set[str] = set()
+        marks = ",".join("?" for _ in stations)
+        for (body,) in conn.execute(
+                f"select body from schedules where station in ({marks})", list(stations)):
+            pids.update(PID.findall(body))
+        pids = sorted(p for p in pids if p not in have)
         print(f"programmes to fetch: {len(pids):,}", flush=True)
 
         async def one(pid):
@@ -149,18 +148,19 @@ def build() -> None:
     holding in Python before writing once.
     """
     conn = bbc_store.connect()
-    pid_date: dict[str, str] = {}
-    for airdate, body in conn.execute("select airdate, body from schedules"):
+    pid_meta: dict[str, tuple[str, str]] = {}
+    for station, airdate, body in conn.execute("select station, airdate, body from schedules"):
         for pid in set(PID.findall(body)):
-            pid_date.setdefault(pid, airdate)
+            pid_meta.setdefault(pid, (station, airdate))
 
     parts = []
     buf: list[dict] = []
     n = 0
     for pid, body in conn.execute("select pid, body from segments"):
-        airdate = pid_date.get(pid)
-        if not airdate:
+        meta = pid_meta.get(pid)
+        if not meta:
             continue
+        station, airdate = meta
         try:
             title = (json.loads(body).get("programme") or {}).get("display_title")
         except json.JSONDecodeError:
@@ -173,7 +173,7 @@ def build() -> None:
             gap = None
             if i + 1 < len(segs) and offset is not None and segs[i + 1][0] is not None and duration:
                 gap = segs[i + 1][0] - (offset + duration)
-            buf.append({"station": "bbc6", "airdate": airdate, "pid": pid,
+            buf.append({"station": station, "airdate": airdate, "pid": pid,
                         "programme": title, "position": i, "offset": offset,
                         "duration": duration, "gap_next": gap,
                         "artist": artist, "title": track, "artist_mbid": mbid})
