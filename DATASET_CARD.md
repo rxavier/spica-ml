@@ -34,13 +34,13 @@ below.
 
 | | rows |
 |---|---:|
-| train | 293,611 |
-| validation | 83,424 |
-| test | 41,969 |
+| train | 335,345 |
+| validation | 95,621 |
+| test | 48,005 |
 | catalogue (`features/tracks.parquet`) | 194,537 |
 
-By source, in the training rows: KEXP 246,304 · BBC 6 Music 26,861 · Deezer
-10,243 · Radio 1 6,611 · Radio 2 3,592.
+By source, in the training rows: KEXP 282,415 · BBC 6 Music 30,623 · Deezer
+10,343 · Radio 1 7,413 · Radio 2 4,551.
 
 ## Columns
 
@@ -64,9 +64,11 @@ carries **71 `hl_*` high-level dims** (18 Essentia classifiers) and **527
 `ll_*` lowlevel dims** (the numeric descriptors from the same AcousticBrainz
 extraction). Both levels join to the context rows by id.
 
-Every context and positive track has a non-empty artist and title, a MusicBrainz
-earliest-official release year, and all 71 high-level dims. Genres are optional
-and may be an empty list. There is no album field on the context rows.
+Every context and positive track has a non-empty artist and title and all 71
+high-level dims. `pos_year` and the entries of `ctx_year` are **nullable**: about
+6.5% of tracks have no earliest-official MusicBrainz release year, and the
+sequence is not broken for it. Genres are optional and may be an empty list.
+There is no album field on the context rows.
 
 **No negatives are materialised.** Mining them is the trainer's job; see below.
 

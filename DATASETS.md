@@ -198,13 +198,16 @@ previous one joined with more data:
   track (`pos`), with ids, years and genres for both
 - No negatives are materialised: mining them is the trainer's job
 - Context is truncated at the first track missing from the catalogue; a track
-  lacking artist/title/MB year drops the row
+  lacking artist or title drops the row
+- `pos_year` and the entries of `ctx_year` are **nullable**: about 6.5% of tracks
+  have no earliest-official MusicBrainz year. A missing year no longer breaks the
+  sequence — it is a metadata gap, not evidence about adjacency
 
 | split | rows |
 |---|---:|
-| train | 293,611 |
-| val | 83,424 |
-| test | 41,969 |
+| train | 335,345 |
+| val | 95,621 |
+| test | 48,005 |
 
 ## Rebuild
 
