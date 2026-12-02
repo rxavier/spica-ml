@@ -5,8 +5,8 @@ https://huggingface.co/datasets/rxavier/spica
 
 This document describes how the intermediate files are produced.
 
-Sources are **KEXP**, **Deezer editorial playlists** and **BBC radio** (6 Music,
-Radio 1, Radio 2). The Current is not part
+Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
+Radio 1, Radio 2) and **WXYC** (Chapel Hill college radio). The Current is not part
 of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
 artists covering half of them) and including it cost 22% on KEXP and 42% on
 Deezer, while adding nothing to KEXP when trained on its own.
@@ -138,6 +138,14 @@ previous one joined with more data:
   `gap_next` are kept, because a large gap means an unlisted track played between
 - Cached verbatim in `bbc/bbc.sqlite` (schedules by date, segments by pid)
 
+### `source/wxyc/plays.parquet`
+
+- Producer: `sources.wxyc fetch` then `sources.wxyc build`
+- Input: `api.wxyc.org/flowsheet/range`, 7-day windows (the API caps at 8)
+- Output: 1,148,883 plays over 40,398 shows, 2010-2022
+- Ordered by `play_order` within a `show_id`; `entry_type` filters out talk
+- No durations, so `gap_next` is the interval between consecutive *starts*
+
 ### `output/transitions.parquet`
 
 - Producer: `dataset.build_dataset`
@@ -147,14 +155,14 @@ previous one joined with more data:
   sequences, once tracks without features have been dropped — an earlier
   year-based split existed here and was overwritten downstream, which made the
   column misleading.
-- 4,115,959 rows (KEXP 2,078,337 · BBC 6 Music 702,038 · Radio 1 758,873 ·
-  Radio 2 498,864 · Deezer 77,847)
+- 5,031,287 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
+  Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847)
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
-- 2,349,488 source-keyed tracks (KEXP 1,742,145 · BBC 6 Music 239,541 ·
-  Radio 1 205,382 · Radio 2 102,862 · Deezer 59,558)
+- 2,791,230 source-keyed tracks (KEXP 1,742,145 · WXYC 441,742 · BBC 6 Music
+  239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer 59,558)
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
 - `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
@@ -164,8 +172,8 @@ previous one joined with more data:
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions, AB high-level and AB lowlevel
-- Output: **194,537 recordings** (KEXP 149,769 · 6 Music 23,466 · Radio 1 4,797 ·
-  Radio 2 3,525 · Deezer 12,980), 606 columns
+- Output: **227,080 recordings** (KEXP 149,769 · WXYC 32,061 · 6 Music 23,468 ·
+  Radio 1 5,064 · Radio 2 3,738 · Deezer 12,980), 606 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
@@ -184,7 +192,7 @@ previous one joined with more data:
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 4,115,959 assembled transitions become **478,971**
+  are dropped, so 5,031,287 assembled transitions become **518,337**
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -205,9 +213,9 @@ previous one joined with more data:
 
 | split | rows |
 |---|---:|
-| train | 335,345 |
-| val | 95,621 |
-| test | 48,005 |
+| train | 362,996 |
+| val | 103,418 |
+| test | 51,923 |
 
 ## Rebuild
 
@@ -232,7 +240,7 @@ uv run python -m dataset.fill_years
 still runs on a machine without the sources):
 
 ```sh
-uv run python -m dataset.merge_bbc           # bbc/plays.parquet -> output/
+uv run python -m dataset.merge_radio         # bbc/ + wxyc/ plays -> output/
 uv run python -m dataset.resolve_mbids       # -> output/tracks_resolved.parquet
 cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
 uv run python -m dataset.fill_years
