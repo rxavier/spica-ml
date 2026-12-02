@@ -51,6 +51,9 @@ POOL_COLUMNS = ["id", "source", "artist", "year", "genres"]
 # The pipeline's output tree: context/<split>.parquet and features/tracks.parquet.
 # This is also the shape the dataset is published in, so there is only one layout.
 SPLIT_DIR = config.RAW / "context"
+# --unknown-year drop filters each split into a scratch parquet; write_split reads
+# from here when it is set.
+SPLIT_FILES: dict[str, Path] = {}
 TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
 
 
@@ -146,6 +149,28 @@ def pack_genres(slot_of_track, genres_per_track, indices, slots: int) -> np.ndar
 
 def genre_ids(values, vocab: list[str]) -> np.ndarray:
     return index_into(norm_genres(values), vocab)
+
+
+def filter_known_years(src: Path, dst: Path) -> int:
+    """Rewrite a split keeping only rows where every year is known."""
+    pf = pq.ParquetFile(src)
+    writer, kept = None, 0
+    for i in range(pf.metadata.num_row_groups):
+        t = pf.read_row_group(i)
+        ctx = t.column("ctx_year")
+        valid = pc.is_valid(pc.list_flatten(ctx)).to_numpy(zero_copy_only=False)
+        parents = pc.list_parent_indices(ctx).to_numpy()
+        mask = np.ones(t.num_rows, dtype=bool)
+        mask[parents[~valid]] = False
+        mask &= pc.is_valid(t.column("pos_year")).to_numpy(zero_copy_only=False)
+        t = t.filter(pa.array(mask))
+        kept += t.num_rows
+        if writer is None:
+            writer = pq.ParquetWriter(dst, t.schema)
+        writer.write_table(t)
+    if writer is not None:
+        writer.close()
+    return kept
 
 
 def safe_year(values: np.ndarray) -> np.ndarray:
@@ -277,7 +302,7 @@ def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list
 
 def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
                 pool_ids: list[str]) -> dict:
-    src = SPLIT_DIR / f"{split}.parquet"
+    src = SPLIT_FILES.get(split) or SPLIT_DIR / f"{split}.parquet"
     pf = pq.ParquetFile(src)
     missing = [c for c in SPLIT_COLUMNS if c not in pf.schema_arrow.names]
     if missing:
@@ -384,6 +409,9 @@ def main() -> None:
     ap.add_argument("--min-artist-count", type=int, default=10)
     ap.add_argument("--min-genre-count", type=int, default=20)
     ap.add_argument("--n-genres", type=int, default=config.N_GENRES)
+    ap.add_argument("--unknown-year", choices=["mean", "drop"], default="mean",
+                    help="rows whose context or positive has no known year: impute the "
+                         "train mean (default) or drop the row")
     args = ap.parse_args()
 
     global SPLIT_DIR, TRACKS_FILE
@@ -422,6 +450,14 @@ def main() -> None:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
         meta["pool"] = json.loads((config.PREP / "meta.json").read_text())["pool"]
 
+    if args.unknown_year == "drop":
+        for split in args.splits:
+            dst = config.PREP / f"{split}.known_year.parquet"
+            kept = filter_known_years(SPLIT_DIR / f"{split}.parquet", dst)
+            total = pq.ParquetFile(SPLIT_DIR / f"{split}.parquet").metadata.num_rows
+            print(f"  {split}: {kept:,} of {total:,} rows keep every year", flush=True)
+            SPLIT_FILES[split] = dst
+
     for split in args.splits:
         print(f"writing {split}", flush=True)
         meta[split] = write_split(split, meta, artists, genres, pool_ids)
@@ -430,6 +466,18 @@ def main() -> None:
             valid = years[years > 0]
             meta["year_mean"] = float(valid.mean())
             meta["year_std"] = float(valid.std()) or 1.0
+
+    if args.unknown_year == "mean":
+        # zero is the sentinel safe_year writes for null; replace it with the train
+        # mean so the model sees a centred value instead of -140 sigma
+        mean_year = round(meta["year_mean"])
+        for split in args.splits:
+            for name in ("ctx_year.i16.npy", "pos_year.i16.npy"):
+                path = config.PREP / "splits" / split / name
+                a = np.load(path, mmap_mode="r+")
+                a[a == 0] = mean_year
+                del a
+        print(f"  unknown years imputed as {mean_year}")
 
     lowlevel_path = config.PREP / "pool" / "lowlevel.f32.npy"
     if lowlevel_path.exists():

@@ -49,13 +49,14 @@ def load():
         v = [r[c] for c in cols]
         if any(x is None for x in v):
             continue
-        if not r.get("artist") or not r.get("title") or r.get("year") is None:
+        # a missing year is a metadata gap, not a reason to break the sequence
+        if not r.get("artist") or not r.get("title"):
             continue
         feats[r["id"]] = np.asarray(v, np.float32)
         info[r["id"]] = {
             "artist": r["artist"],
             "title": r["title"],
-            "year": int(r["year"]),
+            "year": int(r["year"]) if r.get("year") is not None else None,
             "genres": [g for g in (r.get("genres") or []) if g],
         }
     return tk, cols, feats, info
