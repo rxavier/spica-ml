@@ -11,6 +11,7 @@ DEEZER_DIR = DATA / "deezer"
 AB_DIR = DATA / "ab"
 MB_DIR = DATA / "mb"
 BBC_DIR = DATA / "bbc"
+WXYC_DIR = DATA / "wxyc"
 # The 527 numeric lowlevel descriptors, keyed by MBID; joined into the catalogue
 # by build_features, so the published tracks.parquet carries both AB levels.
 LOWLEVEL = AB_DIR / "lowlevel_numeric.parquet"
