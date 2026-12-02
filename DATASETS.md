@@ -81,7 +81,8 @@ previous one joined with more data:
 - Producer: `mb.mb_years`
 - Input: MB `release`, `release_country`, `medium`, `track`, `recording`, `release_status`
 - Output: recording MBID → earliest official release year
-- No source-year fallback is used for training
+- The station-reported release year is used only when MusicBrainz has none
+  (`fill_years` coalesces; see the year note below)
 
 ### `source/mb/recording_genres_full.parquet`
 
@@ -184,8 +185,9 @@ previous one joined with more data:
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
   `genres`), 71 `hl_*` high-level dims, 527 `ll_*` lowlevel dims
-- Year is MB earliest official only. Album is carried here; the context rows do
-  not include it
+- Year is the MusicBrainz earliest-official release year where one exists, else
+  the source-reported release year (KEXP `release_date`, WXYC `release_year`),
+  else null. Album is carried here; the context rows do not include it
 
 ### `output/features/transitions.parquet`
 
@@ -233,6 +235,7 @@ uv run python -m dataset.build_dataset
 uv run python -m dataset.resolve_mbids
 cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
 uv run python -m dataset.fill_years
+uv run python -m dataset.recover_source_years   # refill years the old build dropped
 ```
 
 **From the assembled dataset** (only `output/transitions.parquet`,
@@ -244,6 +247,7 @@ uv run python -m dataset.merge_radio         # bbc/ + wxyc/ plays -> output/
 uv run python -m dataset.resolve_mbids       # -> output/tracks_resolved.parquet
 cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
 uv run python -m dataset.fill_years
+uv run python -m dataset.recover_source_years   # refill years the old build dropped
 uv run python -m dataset.build_features      # output/ -> output/features/
 uv run python -m dataset.context_features    # -> output/context/
 ```

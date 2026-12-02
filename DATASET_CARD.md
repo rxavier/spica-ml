@@ -82,7 +82,8 @@ There is no album field on the context rows.
    existing MBID first, then release-group plus title, then exact normalised
    artist and title.
 3. **Year.** The earliest official MusicBrainz release year for that recording.
-   No source-reported year is used as a fallback.
+   When MusicBrainz has none, the year the source reported for the release is
+   used; when neither exists the field is null.
 4. **Genres.** Top six tags, in precedence order: recording MBID → artist MBID →
    canonical artist name → alias name.
 5. **Features.** AcousticBrainz vectors at both levels: 71 high-level
