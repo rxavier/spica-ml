@@ -409,9 +409,9 @@ def main() -> None:
     ap.add_argument("--min-artist-count", type=int, default=10)
     ap.add_argument("--min-genre-count", type=int, default=20)
     ap.add_argument("--n-genres", type=int, default=config.N_GENRES)
-    ap.add_argument("--unknown-year", choices=["mean", "drop"], default="mean",
-                    help="rows whose context or positive has no known year: impute the "
-                         "train mean (default) or drop the row")
+    ap.add_argument("--unknown-year", choices=["flag", "drop"], default="flag",
+                    help="unknown years are marked with a flag and a zeroed value "
+                         "(default), or the containing rows are dropped")
     args = ap.parse_args()
 
     global SPLIT_DIR, TRACKS_FILE
@@ -466,18 +466,6 @@ def main() -> None:
             valid = years[years > 0]
             meta["year_mean"] = float(valid.mean())
             meta["year_std"] = float(valid.std()) or 1.0
-
-    if args.unknown_year == "mean":
-        # zero is the sentinel safe_year writes for null; replace it with the train
-        # mean so the model sees a centred value instead of -140 sigma
-        mean_year = round(meta["year_mean"])
-        for split in args.splits:
-            for name in ("ctx_year.i16.npy", "pos_year.i16.npy"):
-                path = config.PREP / "splits" / split / name
-                a = np.load(path, mmap_mode="r+")
-                a[a == 0] = mean_year
-                del a
-        print(f"  unknown years imputed as {mean_year}")
 
     lowlevel_path = config.PREP / "pool" / "lowlevel.f32.npy"
     if lowlevel_path.exists():

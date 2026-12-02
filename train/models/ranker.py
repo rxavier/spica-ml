@@ -56,7 +56,7 @@ class Ranker(nn.Module):
         flat = self.encoder(
             ab.reshape(-1, ab.shape[-1]),
             artist.reshape(-1),
-            year.reshape(-1),
+            year.reshape(-1, year.shape[-1]),
             genre.reshape(-1, genre.shape[-1]),
             lowlevel.reshape(-1, lowlevel.shape[-1]),
         )

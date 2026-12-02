@@ -37,6 +37,19 @@ def unpack_genre(bitmap: np.ndarray) -> np.ndarray:
     return out.reshape(shape + (GENRE_DIM,)).astype(np.float32)
 
 
+def year_features(raw, mean: float, std: float) -> torch.Tensor:
+    """[..., 2]: standardised year, and whether the year is known at all.
+
+    0 is the sentinel the pipeline uses for a missing MusicBrainz release year;
+    feeding it as a number would put the model at roughly -140 sigma, so the flag
+    carries the truth and the value is zeroed instead.
+    """
+    raw = np.asarray(raw, dtype=np.float32)
+    known = raw > 0
+    z = np.where(known, (raw - mean) / std, 0.0).astype(np.float32)
+    return torch.from_numpy(np.stack([z, known.astype(np.float32)], axis=-1))
+
+
 class SplitData(Dataset):
     """One row = up to six context tracks and the positive next track."""
 
@@ -91,17 +104,14 @@ class SplitData(Dataset):
         return {
             "ctx_ab": torch.from_numpy(np.array(self.ctx_ab[i])),
             "ctx_artist": torch.from_numpy(ctx_artist),
-            "ctx_year": torch.from_numpy(
-                (np.array(self.ctx_year[i], dtype=np.float32) - self.year_mean) / self.year_std
-            ),
+            "ctx_year": year_features(self.ctx_year[i], self.year_mean, self.year_std),
             "ctx_genre": torch.from_numpy(unpack_genre(np.array(self.ctx_genre[i]))),
             "ctx_lowlevel": self.lowlevel_of(np.asarray(self.ctx_pool[i])),
             "ctx_len": torch.tensor(n, dtype=torch.long),
             "pos_ab": torch.from_numpy(np.array(self.pos_ab[i])),
             "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
-            "pos_year": torch.tensor(
-                (float(self.pos_year[i]) - self.year_mean) / self.year_std, dtype=torch.float32
-            ),
+            "pos_year": year_features(np.array([self.pos_year[i]]),
+                                      self.year_mean, self.year_std)[0],
             "pos_genre": torch.from_numpy(unpack_genre(np.array(self.pos_genre[i]))),
             "pos_lowlevel": self.lowlevel_of(np.array([self.pos_pool[i]]))[0],
             "pos_pool": torch.tensor(int(self.pos_pool[i]), dtype=torch.long),
@@ -131,7 +141,7 @@ class PoolData:
         return len(self.artist)
 
     def batch(self, idx: np.ndarray) -> dict:
-        year = (self.year[idx].astype(np.float32) - self.year_mean) / self.year_std
+        year = year_features(self.year[idx], self.year_mean, self.year_std).numpy()
         return {
             "ab": torch.from_numpy(np.array(self.ab[idx])),
             "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),

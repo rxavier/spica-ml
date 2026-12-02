@@ -29,7 +29,8 @@ class TrackEncoder(nn.Module):
         )
         self.artist_emb = nn.Embedding(n_artists, cfg.artist_dim, padding_idx=0)
         self.artist_net = nn.Sequential(nn.Linear(cfg.artist_dim, cfg.artist_dim), nn.GELU())
-        self.year_net = nn.Sequential(nn.Linear(1, cfg.year_dim), nn.GELU())
+        # two inputs: standardised year, and whether the year is known
+        self.year_net = nn.Sequential(nn.Linear(2, cfg.year_dim), nn.GELU())
         self.genre_net = nn.Sequential(
             nn.Linear(GENRE_DIM, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
             nn.LayerNorm(cfg.hidden),
@@ -71,7 +72,7 @@ class TrackEncoder(nn.Module):
         if self.use_artist:
             parts.append(self.artist_net(self.artist_emb(artist)))
         if self.use_year:
-            parts.append(self.year_net(year.unsqueeze(-1)))
+            parts.append(self.year_net(year))
         if self.use_genre:
             parts.append(self.genre_net(genre))
         return self.proj(torch.cat(parts, dim=-1))

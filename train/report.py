@@ -27,7 +27,7 @@ import numpy as np
 import torch
 
 from . import config
-from .data.dataset import PoolData, SplitData, unpack_genre
+from .data.dataset import PoolData, SplitData, unpack_genre, year_features
 from .export import load_model
 
 BANDS = {"close": (0.87, 9.9), "mid": (0.75, 0.87), "far": (-9.9, 0.75)}
@@ -116,10 +116,10 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
                         feats["ab"].reshape(n, k - 1, -1)], dim=1).to(device)
         artist = torch.cat([torch.from_numpy(np.asarray(data.pos_artist)[rows]).unsqueeze(1),
                             feats["artist"].reshape(n, k - 1)], dim=1).to(device)
-        true_year = ((np.asarray(data.pos_year)[rows].astype(np.float32) - data.year_mean)
-                     / data.year_std)
-        year = torch.cat([torch.from_numpy(true_year).unsqueeze(1),
-                          feats["year"].reshape(n, k - 1)], dim=1).to(device)
+        year = torch.cat(
+            [year_features(np.asarray(data.pos_year)[rows], data.year_mean,
+                           data.year_std).unsqueeze(1),
+             feats["year"].reshape(n, k - 1, -1)], dim=1).to(device)
         genre = torch.cat([torch.from_numpy(unpack_genre(np.asarray(data.pos_genre)[rows])).unsqueeze(1),
                            feats["genre"].reshape(n, k - 1, -1)], dim=1).to(device)
         lowlevel = torch.cat([data.lowlevel_of(np.asarray(data.pos_pool)[rows]).unsqueeze(1),
@@ -130,9 +130,8 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
             ctx, summary = model.encode_context(
                 torch.from_numpy(np.asarray(data.ctx_ab)[rows]).to(device),
                 torch.from_numpy(np.asarray(data.ctx_artist)[rows]).to(device),
-                torch.from_numpy(
-                    (np.asarray(data.ctx_year)[rows].astype(np.float32) - data.year_mean)
-                    / data.year_std).to(device),
+                year_features(np.asarray(data.ctx_year)[rows], data.year_mean,
+                              data.year_std).to(device),
                 torch.from_numpy(unpack_genre(np.asarray(data.ctx_genre)[rows])).to(device),
                 data.lowlevel_of(np.asarray(data.ctx_pool)[rows]).to(device),
                 mask,

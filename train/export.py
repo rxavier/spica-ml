@@ -75,14 +75,14 @@ def main() -> None:
     sample = (
         torch.rand(4, config.N_CTX, config.AB_DIM, generator=generator),
         torch.randint(0, 1000, (4, config.N_CTX), generator=generator),
-        torch.randn(4, config.N_CTX, generator=generator),
+        torch.randn(4, config.N_CTX, 2, generator=generator),
         (torch.rand(4, config.N_CTX, config.N_GENRES + 2, generator=generator) > 0.9).float(),
         torch.randn(4, config.N_CTX, ll_dim, generator=generator),
     )
     cand = (
         torch.rand(4, 16, config.AB_DIM, generator=generator),
         torch.randint(0, 1000, (4, 16), generator=generator),
-        torch.randn(4, 16, generator=generator),
+        torch.randn(4, 16, 2, generator=generator),
         (torch.rand(4, 16, config.N_GENRES + 2, generator=generator) > 0.9).float(),
         torch.randn(4, 16, ll_dim, generator=generator),
     )
@@ -105,13 +105,13 @@ def main() -> None:
                 "inputs": [
                     "ctx_ab [B,6,71] float32",
                     "ctx_artist [B,6] int64",
-                    "ctx_year [B,6] float32 (normalized)",
+                    "ctx_year [B,6,2] float32 (standardised year, known flag)",
                     "ctx_genre [B,6,514] float32 multi-hot + flags",
                     f"ctx_lowlevel [B,6,{ll_dim}] float32 (standardised)",
                     "ctx_mask [B,6] bool",
                     "cand_ab [B,N,71] float32",
                     "cand_artist [B,N] int64",
-                    "cand_year [B,N] float32 (normalized)",
+                    "cand_year [B,N,2] float32 (standardised year, known flag)",
                     "cand_genre [B,N,514] float32 multi-hot + flags",
                     f"cand_lowlevel [B,N,{ll_dim}] float32 (standardised)",
                 ],
