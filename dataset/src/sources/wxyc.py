@@ -111,6 +111,10 @@ def build() -> None:
                     "duration": None, "gap_next": gap,
                     "artist": e["artist_name"], "title": e["track_title"],
                     "artist_mbid": None,
+                    "release_year": e.get("release_year"),
+                    "station_tags": [str(t) for t in
+                                     (e.get("styles") or []) + (e.get("genres") or [])
+                                     if str(t).strip().lower() != "non-music"],
                 })
     conn.close()
     if not rows:

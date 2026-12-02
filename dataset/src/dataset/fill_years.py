@@ -1,4 +1,9 @@
-"""Fill missing track years from MusicBrainz release years."""
+"""Prefer the MusicBrainz earliest-official year, keep a source year as fallback.
+
+The old version dropped the column and replaced it with MB's, which threw away a
+station-reported release year whenever MB had none. Now MB wins where it exists
+and the source value survives otherwise, so "unknown" means both are missing.
+"""
 
 from __future__ import annotations
 
@@ -13,9 +18,10 @@ def run():
     k = pl.read_parquet(config.DATASET / "tracks.parquet")
     y = pl.read_parquet(YEARS).select(["mbid", "year"]).rename({"year": "mb_year"})
     k = (
-        k.drop("year")
-        .join(y, on="mbid", how="left")
-        .with_columns(pl.col("mb_year").cast(pl.Int32).alias("year"))
+        k.join(y, on="mbid", how="left")
+        .with_columns(
+            pl.coalesce(pl.col("mb_year").cast(pl.Int32), pl.col("year"))
+            .alias("year"))
         .drop("mb_year")
     )
     k.write_parquet(config.DATASET / "tracks.parquet")

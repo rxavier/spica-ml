@@ -30,8 +30,10 @@ def run() -> None:
     improved = 0
     for r in cand.iter_rows(named=True):
         gs, how = genres_for(r["artist"], r["mbid"], None)
+        if not gs:
+            continue  # keep whatever the merge already found (e.g. station tags)
         rows.append({"id": r["id"], "genres2": gs, "gsrc2": how})
-        if how == "recording_mbid" and gs:
+        if how == "recording_mbid":
             improved += 1
 
     upd = pl.DataFrame(rows, infer_schema_length=None)

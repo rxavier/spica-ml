@@ -18,6 +18,8 @@ Idempotent: any existing radio rows are dropped before appending.
 
 from __future__ import annotations
 
+import re
+
 import polars as pl
 
 import config
@@ -26,6 +28,17 @@ from common import genres_for, k
 OUT = config.DATASET
 GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120), "wxyc": (0, 480)}
 PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet"]
+
+
+def station_genres(tags: list[str]) -> list[str]:
+    """Station tags, normalised onto the MusicBrainz vocabulary."""
+    out, seen = [], set()
+    for t in tags:
+        g = re.sub(r"\s+", " ", str(t).lower().replace("&", "and")).strip()
+        if g and g not in seen:
+            seen.add(g)
+            out.append(g)
+    return out
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
@@ -68,9 +81,13 @@ def run() -> None:
                 ids.append(key)
                 if key not in new_tracks:
                     gs, how = genres_for(r["artist"], None, r.get("artist_mbid"))
+                    if not gs and r.get("station_tags"):
+                        gs = station_genres(r["station_tags"])
+                        how = "station_tags"
                     new_tracks[key] = {
                         "id": key, "source": station, "artist": r["artist"],
-                        "title": r["title"], "album": None, "year": None,
+                        "title": r["title"], "album": None,
+                        "year": r.get("release_year"),
                         "mbid": None, "isrc": None, "genres": gs, "genre_source": how,
                     }
             for i in range(1, len(chunk)):
