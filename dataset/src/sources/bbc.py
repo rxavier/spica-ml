@@ -31,7 +31,7 @@ UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
 BASE = "https://www.bbc.co.uk"
 # Spotify-style station pids; 6 Music is the one with an indie/alternative remit.
 STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v"}
-CONCURRENCY = 4
+CONCURRENCY = 12
 PID = re.compile(r"/programmes/([a-z0-9]{7,10})")
 
 
@@ -53,13 +53,23 @@ async def _get(client, sem, url):
                     await asyncio.sleep(min(30, 2**attempt))
                     continue
                 r.raise_for_status()
-                await asyncio.sleep(0.1)
                 return r.text
             except Exception:
                 if attempt == 3:
                     return None
                 await asyncio.sleep(min(30, 2**attempt))
     return None
+
+
+async def _pool(items, fn):
+    """Run fn over items with a fixed number of workers, no batch barriers."""
+    it = iter(items)
+
+    async def worker():
+        for x in it:
+            await fn(x)
+
+    await asyncio.gather(*(worker() for _ in range(CONCURRENCY)))
 
 
 async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
@@ -70,22 +80,24 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
             if (s, d.isoformat()) not in done]
     print(f"days to fetch: {len(days):,} (cached: {len(done):,})", flush=True)
 
-    sem = asyncio.Semaphore(CONCURRENCY)
     limits = httpx.Limits(max_connections=CONCURRENCY, max_keepalive_connections=CONCURRENCY)
     async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
                                  limits=limits, follow_redirects=True) as client:
-        fetched = 0
-        for station, d in days:
-            url = f"{BASE}/schedules/{stations[station]}/{d:%Y/%m/%d}"
-            body = await _get(client, sem, url)
+        sem = asyncio.Semaphore(CONCURRENCY)
+        seen = [0]
+
+        async def one_day(item):
+            station, d = item
+            body = await _get(client, sem, f"{BASE}/schedules/{stations[station]}/{d:%Y/%m/%d}")
             if body:
                 with conn:
                     conn.execute("insert or replace into schedules values (?,?,?,?)",
                                  (station, d.isoformat(), int(time.time()), body))
-                fetched += 1
-            if fetched % 25 == 0 and fetched:
-                print(f"  schedules {fetched}/{len(days)}", flush=True)
-            await asyncio.sleep(0.1)
+            seen[0] += 1
+            if seen[0] % 500 == 0:
+                print(f"  schedules {seen[0]}/{len(days)}", flush=True)
+
+        await _pool(days, one_day)
 
         have = {r[0] for r in conn.execute("select pid from segments")}
         pids: set[str] = set()
@@ -96,20 +108,21 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
         pids = sorted(p for p in pids if p not in have)
         print(f"programmes to fetch: {len(pids):,}", flush=True)
 
-        async def one(pid):
+        ok = [0]
+
+        async def one_prog(pid):
             body = await _get(client, sem, f"{BASE}/programmes/{pid}/segments.json")
             if body:
                 with conn:
                     conn.execute("insert or replace into segments values (?,?,?)",
                                  (pid, int(time.time()), body))
-                return 1
-            return 0
+                ok[0] += 1
+            seen[0] += 1
+            if seen[0] % 500 == 0:
+                print(f"  segments {seen[0] - len(days):,}/{len(pids):,} ok {ok[0]:,}", flush=True)
 
-        got = 0
-        for chunk in range(0, len(pids), 50):
-            got += sum(await asyncio.gather(*(one(p) for p in pids[chunk:chunk + 50])))
-            print(f"  segments {min(chunk + 50, len(pids)):,}/{len(pids):,} ok {got:,}",
-                  flush=True)
+        seen[0] = 0
+        await _pool(pids, one_prog)
     conn.close()
     print("done", flush=True)
 
