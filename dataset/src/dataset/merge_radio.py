@@ -24,8 +24,10 @@ import config
 from common import genres_for, k
 
 OUT = config.DATASET
-GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120), "wxyc": (0, 480)}
-PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet"]
+GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120),
+       "wxyc": (0, 480), "abc": (-2, 120)}
+PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet",
+         config.ABC_DIR / "plays.parquet"]
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
