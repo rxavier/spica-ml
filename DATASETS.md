@@ -5,7 +5,7 @@ https://huggingface.co/datasets/rxavier/spica
 
 This document describes how the intermediate files are produced.
 
-Sources are **KEXP** and **Deezer editorial playlists**. The Current is not part
+Sources are **KEXP**, **Deezer editorial playlists** and **BBC 6 Music**. The Current is not part
 of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
 artists covering half of them) and including it cost 22% on KEXP and 42% on
 Deezer, while adding nothing to KEXP when trained on its own.
@@ -31,6 +31,7 @@ MB core + derived dumps
         -> source/mb/
 AcousticBrainz API/data
         -> source/ab/
+        -> source/bbc/         ordered programme tracklists (segments.json)
         -> output/             assembled: source-keyed tracks, years, MBIDs
         -> output/features/    joined with both AB levels; plays collapsed to recordings
         -> output/context/     context/positive rows, split 70/20/10
@@ -125,6 +126,15 @@ previous one joined with more data:
 
 ## Assembled dataset
 
+### `source/bbc/plays.parquet`
+
+- Producer: `sources.bbc fetch` then `sources.bbc build`
+- Input: BBC 6 Music daily schedules -> programme pids -> `/programmes/<pid>/segments.json`
+- Output: 1,318,257 music segments over 48,738 programmes, 2010-2022
+- Ordered by `version_offset` (seconds into the broadcast); `duration` and
+  `gap_next` are kept, because a large gap means an unlisted track played between
+- Cached verbatim in `bbc/bbc.sqlite` (schedules by date, segments by pid)
+
 ### `output/transitions.parquet`
 
 - Producer: `dataset.build_dataset`
@@ -134,12 +144,12 @@ previous one joined with more data:
   sequences, once tracks without features have been dropped — an earlier
   year-based split existed here and was overwritten downstream, which made the
   column misleading.
-- 2,156,184 rows (KEXP 2,078,337 · Deezer 77,847)
+- 2,858,259 rows (KEXP 2,078,337 · Deezer 77,847 · BBC 702,038)
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
-- 1,801,703 source-keyed tracks (KEXP 1,742,145 · Deezer 59,558)
+- 2,041,244 source-keyed tracks (KEXP 1,742,145 · Deezer 59,558 · BBC 239,541)
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
 - `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
@@ -149,7 +159,7 @@ previous one joined with more data:
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions, AB high-level and AB lowlevel
-- Output: **162,749 recordings** (KEXP 149,769 · Deezer 12,980), 606 columns
+- Output: **186,215 recordings** (KEXP 149,769 · Deezer 12,980 · BBC 23,466), 606 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
@@ -168,7 +178,7 @@ previous one joined with more data:
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 2,156,184 assembled transitions become **418,400**
+  are dropped, so 2,858,259 assembled transitions become **461,824**
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -186,17 +196,18 @@ previous one joined with more data:
 
 | split | rows |
 |---|---:|
-| train | 256,547 |
-| val | 73,188 |
-| test | 36,593 |
+| train | 283,183 |
+| val | 80,748 |
+| test | 40,409 |
 
 ## Rebuild
 
 There are two entry points, because the first stage needs data that is not
 shipped with the code.
 
-**From the sources** (needs the KEXP database, the Deezer tables and the MB/AB
-dumps present under `dataset/data/`):
+**From the sources** (needs the KEXP database and the Deezer tables under
+`dataset/data/` — both were deleted after the 2026 build, so in practice only the
+BBC step below is re-runnable from scratch):
 
 ```sh
 cd dataset/src
@@ -212,9 +223,17 @@ uv run python -m dataset.fill_years
 still runs on a machine without the sources):
 
 ```sh
+uv run python -m dataset.merge_bbc           # bbc/plays.parquet -> output/
+uv run python -m dataset.resolve_mbids       # -> output/tracks_resolved.parquet
+cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
+uv run python -m dataset.fill_years
 uv run python -m dataset.build_features      # output/ -> output/features/
 uv run python -m dataset.context_features    # -> output/context/
 ```
+
+`merge_bbc` is separate because `build_dataset` reads the KEXP SQLite and the
+Deezer export, and both are gone; it appends BBC to the assembled tables instead.
+A programming run breaks wherever `gap_next` is missing or outside [-2, 120]s.
 
 Upstream MB and AB tables, run once per dump:
 

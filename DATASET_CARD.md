@@ -34,12 +34,12 @@ below.
 
 | | rows |
 |---|---:|
-| train | 256,547 |
-| validation | 73,188 |
-| test | 36,593 |
-| catalogue (`features/tracks.parquet`) | 162,749 |
+| train | 283,183 |
+| validation | 80,748 |
+| test | 40,409 |
+| catalogue (`features/tracks.parquet`) | 186,215 |
 
-By source, in the training rows: KEXP 246,304 · Deezer 10,243.
+By source, in the training rows: KEXP 246,304 · BBC 26,636 · Deezer 10,243.
 
 ## Columns
 
@@ -71,8 +71,9 @@ and may be an empty list. There is no album field on the context rows.
 
 ## How it was assembled
 
-1. **Sequences.** KEXP play-by-play from its public API, and Deezer editorial
-   playlists. Consecutive plays are kept only within a session — a gap of more
+1. **Sequences.** KEXP play-by-play from its public API, Deezer editorial
+   playlists, and BBC 6 Music programme tracklists (the ordered `segments.json`
+   timeline, keeping only consecutive music segments within 120 s of each other). Consecutive plays are kept only within a session — a gap of more
    than 15 minutes starts a new sequence.
 2. **Identity.** Each source track is resolved to a MusicBrainz recording:
    existing MBID first, then release-group plus title, then exact normalised

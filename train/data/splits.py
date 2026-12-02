@@ -54,7 +54,9 @@ def build(prep: Path | None = None, splits=("val", "test"), every: int = 10) -> 
     np.save(prep / "artist_remap.i32.npy", remap)
 
     train = SplitData("train", prep)
-    seen = np.zeros(int(max(train.pos_pool.max(), train.ctx_pool.max())) + 2, dtype=bool)
+    # size from the catalogue, not from train's largest index: a pool row that
+    # only ever appears in val would otherwise be out of bounds here
+    seen = np.zeros(int(load_meta(prep)["pool"]["rows"]), dtype=bool)
     seen[np.asarray(train.pos_pool)] = True
     seen[np.asarray(train.ctx_pool).ravel()] = True
 
