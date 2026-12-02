@@ -116,7 +116,7 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
 
 
 def _music_segments(body: str):
-    """(position, offset, artist, title, artist_mbid) from one segments.json."""
+    """(offset, duration, artist, title, artist_mbid) from one segments.json."""
     try:
         doc = json.loads(body)
     except json.JSONDecodeError:
@@ -138,19 +138,25 @@ def _music_segments(body: str):
             title = titles[0].get("title") if titles else seg.get("title")
         if not artist or not title:
             continue
-        out.append((pos, ev.get("version_offset"), artist, title, mbid))
+        out.append((ev.get("version_offset"), seg.get("duration"), artist, title, mbid))
     return out
 
 
 def build() -> None:
-    """Assemble cached segments into bbc/plays.parquet (music segments only)."""
+    """Assemble cached segments into bbc/plays.parquet (music segments only).
+
+    Written in chunks: 50k programmes is over a million rows, which is not worth
+    holding in Python before writing once.
+    """
     conn = bbc_store.connect()
-    rows = []
-    # airdate comes from the schedule page that referenced the pid
     pid_date: dict[str, str] = {}
     for airdate, body in conn.execute("select airdate, body from schedules"):
         for pid in set(PID.findall(body)):
             pid_date.setdefault(pid, airdate)
+
+    parts = []
+    buf: list[dict] = []
+    n = 0
     for pid, body in conn.execute("select pid, body from segments"):
         airdate = pid_date.get(pid)
         if not airdate:
@@ -159,21 +165,46 @@ def build() -> None:
             title = (json.loads(body).get("programme") or {}).get("display_title")
         except json.JSONDecodeError:
             title = None
-        for pos, offset, artist, track, mbid in _music_segments(body):
-            rows.append({"station": "bbc6", "airdate": airdate, "pid": pid,
-                         "programme": title, "position": pos, "offset": offset,
-                         "artist": artist, "title": track, "artist_mbid": mbid})
+        segs = _music_segments(body)
+        if not segs:
+            continue
+        segs.sort(key=lambda x: (x[0] is None, x[0] or 0))
+        for i, (offset, duration, artist, track, mbid) in enumerate(segs):
+            gap = None
+            if i + 1 < len(segs) and offset is not None and segs[i + 1][0] is not None and duration:
+                gap = segs[i + 1][0] - (offset + duration)
+            buf.append({"station": "bbc6", "airdate": airdate, "pid": pid,
+                        "programme": title, "position": i, "offset": offset,
+                        "duration": duration, "gap_next": gap,
+                        "artist": artist, "title": track, "artist_mbid": mbid})
+        if len(buf) >= 100_000:
+            part = config.BBC_DIR / f"part-{n:04d}.parquet"
+            pl.DataFrame(buf).write_parquet(part)
+            parts.append(part)
+            n += 1
+            buf.clear()
     conn.close()
-    if not rows:
+
+    if buf:
+        part = config.BBC_DIR / f"part-{n:04d}.parquet"
+        pl.DataFrame(buf).write_parquet(part)
+        parts.append(part)
+    buf.clear()
+    if not parts:
         print("no segments cached yet")
         return
+
     out = config.BBC_DIR / "plays.parquet"
-    pl.DataFrame(rows).sort(["airdate", "pid", "position"]).write_parquet(out)
-    df = pl.read_parquet(out)
+    (pl.scan_parquet([str(p) for p in parts])
+       .sort(["airdate", "pid", "position"])
+       .sink_parquet(out))
+    for p in parts:
+        p.unlink()
+
+    df = pl.read_parquet(out, columns=["airdate", "pid"])
     print(f"wrote {out}: {df.height:,} segments over {df['pid'].n_unique():,} programmes "
           f"and {df['airdate'].n_unique():,} days")
-    print(df.group_by("airdate").len().sort("airdate").head(3))
-    print(df.select("artist", "title").head(5))
+    print(pl.read_parquet(out, columns=["airdate", "pid", "artist", "title"]).head(5))
 
 
 def main() -> None:
