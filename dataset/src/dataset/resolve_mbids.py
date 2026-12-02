@@ -11,7 +11,8 @@ OUT = config.DATASET / "tracks_resolved.parquet"
 
 def run():
     con = duckdb.connect()
-    con.execute("SET memory_limit='8GB'")
+    con.execute("SET memory_limit='3GB'")
+    con.execute("SET threads=2")
     con.execute(f"SET temp_directory='{config.MB_DIR / 'tmp'}'")
     con.execute(f"""
     CREATE TABLE lookup AS

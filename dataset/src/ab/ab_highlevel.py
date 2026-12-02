@@ -100,26 +100,45 @@ async def fetch(ids, concurrency=8):
 
 
 def build():
+    """Materialise the cached payloads as highlevel_full.parquet, in chunks.
+
+    900k MBIDs x 71 columns does not belong in one Python list: the cache is
+    streamed and written as parts, then concatenated.
+    """
     conn = connect()
-    rows = conn.execute("select mbid,payload from highlevel where payload!=''").fetchall()
-    sample = json.loads(rows[0][1])["highlevel"]
+    first = conn.execute("select payload from highlevel where payload!='' limit 1").fetchone()
+    sample = json.loads(first[0])["highlevel"]
     classes = []
     for clf, obj in sample.items():
         for cls in obj.get("all") or {}:
             classes.append((clf, cls))
     cols = [f"hl_{c}_{k}" for c, k in classes]
-    out = []
-    for mbid, payload in rows:
+
+    parts, buf, n = [], [], 0
+    for mbid, payload in conn.execute("select mbid, payload from highlevel where payload!=''"):
         hl = json.loads(payload).get("highlevel") or {}
         r = {"mbid": mbid}
         for c, k in classes:
-            p = (hl.get(c) or {}).get("all") or {}
-            r[f"hl_{c}_{k}"] = p.get(k)
-        out.append(r)
-    df = pl.DataFrame(out, infer_schema_length=None)
+            r[f"hl_{c}_{k}"] = ((hl.get(c) or {}).get("all") or {}).get(k)
+        buf.append(r)
+        if len(buf) >= 100_000:
+            part = config.AB_DIR / f"hl-part-{n:03d}.parquet"
+            pl.DataFrame(buf, infer_schema_length=None).write_parquet(part)
+            parts.append(part)
+            n += 1
+            buf = []
+    conn.close()
+    if buf:
+        part = config.AB_DIR / f"hl-part-{n:03d}.parquet"
+        pl.DataFrame(buf, infer_schema_length=None).write_parquet(part)
+        parts.append(part)
+
     p = config.AB_DIR / "highlevel_full.parquet"
-    df.write_parquet(p)
-    print("wrote", p, df.shape, "columns", len(cols))
+    (pl.scan_parquet([str(x) for x in parts]).sink_parquet(p))
+    for x in parts:
+        x.unlink()
+    print("wrote", p, pl.scan_parquet(p).select(pl.len()).collect().item(), "rows,",
+          len(cols), "columns")
 
 
 def main():
