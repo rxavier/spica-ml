@@ -316,8 +316,8 @@ def main() -> None:
         # the pooled metric (it kept rising while r@1 climbed), and selecting on it
         # threw away the better checkpoint.
         score = loss_val if args.select == "loss" else val["overall"][args.select]
-        better = score < best if args.select == "loss" else score > best
-        if best is None or better:
+        better = best is None or (score < best if args.select == "loss" else score > best)
+        if better:
             best, stale = score, 0
             torch.save({"model": model.state_dict(), "args": vars(args), "meta": meta},
                        run / "best.pt")
