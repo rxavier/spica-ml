@@ -19,9 +19,9 @@ SRC = config.DATASET
 OUT = config.FEATURES
 HL = config.AB_DIR / "highlevel_full.parquet"
 LL = config.LOWLEVEL
-# How many consecutive tracks without features a run may step over instead of
-# breaking. One hole keeps a context of the tracks that played before, at the
-# cost of the pair spanning an unlisted track.
+# How many consecutive tracks without features a *training* run may step over
+# instead of breaking. Validation and test always use 0: a hole is an artefact
+# of AcousticBrainz coverage, never something a deployed ranker sees.
 MAX_MISSING = int(os.environ.get("SPICA_MAX_MISSING", "0"))
 
 
@@ -88,6 +88,10 @@ def run():
         ids = [rows[0]["prev_id"]] + [r["next_id"] for r in rows]
         run = []
         run_no = 0
+        # the split belongs to the sequence, not to a run: it must not depend on
+        # how many holes a build happens to step over
+        split = split_for(source, seq)
+        max_missing = MAX_MISSING if split == "train" else 0
 
         def flush():
             nonlocal run_no
@@ -95,7 +99,6 @@ def run():
                 return
             run_no += 1
             sid = f"{seq}:{run_no}"
-            split = split_for(source, sid)
             for i in range(1, len(run)):
                 a, b = run[i - 1], run[i]
                 out.append(
@@ -119,7 +122,7 @@ def run():
             ok = bool(m and m["mbid"] and m["mbid"] in hl)
             if not ok:
                 missing += 1
-                if missing > MAX_MISSING:
+                if missing > max_missing:
                     flush()
                     run = []
                     missing = 0

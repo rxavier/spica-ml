@@ -76,7 +76,7 @@ def successor_index(data: SplitData) -> tuple[np.ndarray, int]:
 
 def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device: str,
                     index: tuple[np.ndarray, int] | None,
-                    min_cos: float) -> torch.Tensor:
+                    min_cos: float, ctx_mask: torch.Tensor | None = None) -> torch.Tensor:
     """Boolean keep-mask for the [B, B] score matrix."""
     rows = ids.shape[0]
     idx = torch.arange(rows, device=device)
@@ -100,7 +100,10 @@ def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device
         cand = batch["pos_ab"].to(device)
         ctx = batch["ctx_ab"].to(device)
         clen = batch["ctx_len"].to(device)
-        m = (torch.arange(config.N_CTX, device=device)[None, :] < clen[:, None]).to(ctx.dtype)
+        if ctx_mask is not None:
+            m = ctx_mask.to(ctx.dtype)
+        else:
+            m = (torch.arange(config.N_CTX, device=device)[None, :] < clen[:, None]).to(ctx.dtype)
         mean = (ctx * m[..., None]).sum(1) / m.sum(1, keepdim=True).clamp(min=1)
         anchor_vec = ctx[torch.arange(rows, device=device), (clen - 1).clamp(min=0)]
         unit = torch.nn.functional.normalize
@@ -113,8 +116,13 @@ def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device
 
 def forward_inbatch(model: Ranker, batch: dict, device: str,
                     index: tuple[np.ndarray, int] | None = None,
-                    min_cos: float = 0.0) -> torch.Tensor:
-    mask = torch.arange(config.N_CTX, device=device)[None, :] < batch["ctx_len"][:, None].to(device)
+                    min_cos: float = 0.0,
+                    ctx_mask: torch.Tensor | None = None) -> torch.Tensor:
+    if ctx_mask is not None:
+        mask = ctx_mask.to(device)
+    else:
+        mask = (torch.arange(config.N_CTX, device=device)[None, :]
+                < batch["ctx_len"][:, None].to(device))
     ctx, summary = model.encode_context(
         batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
         batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
@@ -128,8 +136,29 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     rows = cand.shape[0]
     logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask)
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
-                           device, index, min_cos)
+                           device, index, min_cos, ctx_mask=mask)
     return logits.masked_fill(~keep, float("-inf"))
+
+
+def chop_mask(ctx_len: torch.Tensor, p: float, minimum: int, n_ctx: int):
+    """Keep only the most recent L tracks for a random subset of rows.
+
+    Training contexts average ~2 tracks while evaluation is mostly one, so the
+    model is fitted on longer histories than it is scored on.
+    """
+    if p <= 0:
+        return None
+    rows = ctx_len.shape[0]
+    pick = torch.rand(rows) < p
+    if not pick.any():
+        return None
+    lo = torch.full_like(ctx_len, minimum).clamp(max=ctx_len)
+    span = (ctx_len - lo + 1).float()
+    L = ctx_len.clone()
+    L[pick] = (lo[pick].float() + torch.rand(int(pick.sum())) * span[pick]).long()
+    L = L.clamp(max=ctx_len, min=1)
+    pos = torch.arange(n_ctx)[None, :]
+    return (pos >= (ctx_len - L)[:, None]) & (pos < ctx_len[:, None])
 
 
 def augment_ab(x: torch.Tensor, jitter: float, dropout: float) -> torch.Tensor:
@@ -197,7 +226,15 @@ def main() -> None:
     ap.add_argument("--ff", type=int, default=ModelConfig().ff)
     ap.add_argument("--null-context", action="store_true",
                     help="zero the pooled context: a context-free null test")
-    ap.add_argument("--sources", nargs="*", default=None)
+    ap.add_argument("--sources", nargs="*", default=None,
+                    help="sources to train on (default: all)")
+    ap.add_argument("--eval-sources", nargs="*", default=None,
+                    help="sources to evaluate on (default: all, whatever training used)")
+    ap.add_argument("--ctx-chop", type=float, default=0.0,
+                    help="fraction of training rows whose context keeps only a random "
+                         "recent prefix")
+    ap.add_argument("--ctx-min", type=int, default=1,
+                    help="shortest context a chopped row may keep")
     ap.add_argument("--ipw-beta", type=float, default=0.0)
     ap.add_argument("--ab-jitter", type=float, default=0.0)
     ap.add_argument("--ab-dropout", type=float, default=0.0)
@@ -253,7 +290,7 @@ def main() -> None:
         loader_shuffle = True
 
     val_ds = SplitData("val", artist_remap=args.artist_remap)
-    val_rows = evaluate.source_rows(val_ds, args.sources)
+    val_rows = evaluate.source_rows(val_ds, args.eval_sources)
     val_subset = (torch.utils.data.Subset(val_ds, val_rows) if val_rows is not None else val_ds)
     val_loader = DataLoader(val_subset, batch_size=args.batch_size, shuffle=False,
                             num_workers=args.workers)
@@ -281,7 +318,9 @@ def main() -> None:
             if args.ab_jitter > 0 or args.ab_dropout > 0:
                 batch["ctx_ab"] = augment_ab(batch["ctx_ab"], args.ab_jitter, args.ab_dropout)
                 batch["pos_ab"] = augment_ab(batch["pos_ab"], args.ab_jitter, args.ab_dropout)
-            logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos)
+            cmask = chop_mask(batch["ctx_len"], args.ctx_chop, args.ctx_min, config.N_CTX)
+            logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos,
+                                     ctx_mask=cmask)
             loss = torch.nn.functional.cross_entropy(
                 logits.float(), torch.arange(logits.shape[0], device=logits.device)
             )
@@ -303,7 +342,7 @@ def main() -> None:
         loss_val = evaluate_loss(model, val_loader, index, args.min_neg_cos, args.device)
         val = evaluate.pooled_evaluate(
             model, "val", keys=args.pooled_k, device=args.device, name=args.name,
-            limit=args.eval_rows, sources=args.sources,
+            limit=args.eval_rows, sources=args.eval_sources,
         )
         print(f"epoch {epoch + 1}: {secs:.1f}s val loss {loss_val:.4f} "
               f"r@1 {val['overall']['r@1']:.4f} ndcg@10 {val['overall']['ndcg@10']:.4f}",
@@ -334,7 +373,7 @@ def main() -> None:
     for split in ("val", "test"):
         results.append(evaluate.pooled_evaluate(
             model, split, keys=args.pooled_k, device=args.device, name=args.name,
-            sources=args.sources,
+            sources=args.eval_sources,
         ))
         r = results[-1]["overall"]
         print(f"{split}: r@1 {r['r@1']:.4f} ndcg@10 {r['ndcg@10']:.4f}", flush=True)
