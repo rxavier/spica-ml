@@ -7,6 +7,7 @@ rows it was assembled from.
 
 from __future__ import annotations
 
+import os
 import zlib
 from collections import defaultdict
 
@@ -18,6 +19,10 @@ SRC = config.DATASET
 OUT = config.FEATURES
 HL = config.AB_DIR / "highlevel_full.parquet"
 LL = config.LOWLEVEL
+# How many consecutive tracks without features a run may step over instead of
+# breaking. One hole keeps a context of the tracks that played before, at the
+# cost of the pair spanning an unlisted track.
+MAX_MISSING = int(os.environ.get("SPICA_MAX_MISSING", "0"))
 
 
 def split_for(source, seq):
@@ -108,13 +113,18 @@ def run():
                 used.add(a)
                 used.add(b)
 
+        missing = 0
         for tid in ids:
             m = tmap.get(tid)
             ok = bool(m and m["mbid"] and m["mbid"] in hl)
             if not ok:
-                flush()
-                run = []
+                missing += 1
+                if missing > MAX_MISSING:
+                    flush()
+                    run = []
+                    missing = 0
                 continue
+            missing = 0
             run.append(tid)
         flush()
     tr2 = pl.DataFrame(out, infer_schema_length=None).sort(["source", "sequence_id", "position"])
