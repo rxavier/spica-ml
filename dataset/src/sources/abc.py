@@ -114,6 +114,18 @@ def fetch(start: str, end: str):
 def build() -> None:
     conn = abc_store.connect()
     rows = []
+    compacted = conn.execute("select count(*) from plays").fetchone()[0]
+    if compacted:
+        for (airdate, position, offset, artist, title, duration, year) in conn.execute(
+                "select airdate, position, offset, artist, title, duration, release_year "
+                "from plays order by airdate, position"):
+            rows.append({"station": "abc", "airdate": airdate, "pid": airdate,
+                         "programme": None, "position": position, "offset": offset,
+                         "duration": duration, "gap_next": None, "artist": artist,
+                         "title": title, "artist_mbid": None, "release_year": year})
+        conn.close()
+        _write(rows)
+        return
     for (airdate, body) in conn.execute("select airdate, body from days"):
         try:
             items = json.loads(body)
@@ -149,25 +161,72 @@ def build() -> None:
                 "artist_mbid": None, "release_year": p["year"],
             })
     conn.close()
+    _write(rows)
+
+
+def _write(rows: list[dict]) -> None:
     if not rows:
         print("no days cached yet")
         return
-    out = config.ABC_DIR / "plays.parquet"
     df = pl.DataFrame(rows).sort(["airdate", "position"])
+    # gaps are derived here so both paths (raw and compacted) agree
+    df = df.with_columns(
+        (pl.col("offset").shift(-1).over("airdate") - (pl.col("offset") + pl.col("duration")))
+        .alias("gap_next"))
+    out = config.ABC_DIR / "plays.parquet"
     df.write_parquet(out)
     print(f"wrote {out}: {df.height:,} plays over {df['airdate'].n_unique():,} days")
+
+
+def compact() -> None:
+    """Replace the raw bodies with the parsed plays, then reclaim the space."""
+    conn = abc_store.connect()
+    days = conn.execute("select airdate, body from days where body != ''").fetchall()
+    print(f"days to compact: {len(days):,}", flush=True)
+    for i, (airdate, body) in enumerate(days, 1):
+        try:
+            items = json.loads(body)
+        except json.JSONDecodeError:
+            continue
+        items.sort(key=lambda x: x.get("played_time") or "")
+        rows = []
+        for pos, it in enumerate(items):
+            s_ = it.get("summary") or {}
+            if not s_.get("artist") or not s_.get("title"):
+                continue
+            try:
+                t = dt.datetime.fromisoformat(it["played_time"])
+            except Exception:
+                continue
+            rec = it.get("recording") or {}
+            rel = (rec.get("releases") or [{}])[0] or {}
+            year = rel.get("release_year")
+            rows.append((airdate, pos, int(t.timestamp()), s_["artist"],
+                         clean_title(s_["title"]), rec.get("duration"),
+                         int(year) if str(year or "").isdigit() else None))
+        with conn:
+            conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?)", rows)
+            conn.execute("update days set body='' where airdate=?", (airdate,))
+        if i % 200 == 0:
+            print(f"  {i:,}/{len(days):,}", flush=True)
+    print("vacuuming", flush=True)
+    conn.execute("VACUUM")
+    conn.close()
+    print("done", flush=True)
 
 
 def main() -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["fetch", "build"])
+    ap.add_argument("step", choices=["fetch", "build", "compact"])
     ap.add_argument("--start", default="2015-01-01")
     ap.add_argument("--end", default="2022-12-31")
     a = ap.parse_args()
     if a.step == "fetch":
         fetch(a.start, a.end)
+    elif a.step == "compact":
+        compact()
     else:
         build()
 

@@ -10,6 +10,19 @@ CREATE TABLE IF NOT EXISTS days (
     fetched_at INTEGER NOT NULL,
     body       TEXT NOT NULL
 );
+
+-- Compacted form: the raw bodies are ~3 MB a day of nested JSON we mostly
+-- discard, while the plays we keep are a few hundred rows.
+CREATE TABLE IF NOT EXISTS plays (
+    airdate      TEXT NOT NULL,
+    position     INTEGER NOT NULL,
+    offset       INTEGER NOT NULL,
+    artist       TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    duration     INTEGER,
+    release_year INTEGER,
+    PRIMARY KEY (airdate, position)
+);
 """
 
 
