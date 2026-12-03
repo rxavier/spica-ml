@@ -228,6 +228,9 @@ def main() -> None:
                     help="zero the pooled context: a context-free null test")
     ap.add_argument("--sources", nargs="*", default=None,
                     help="sources to train on (default: all)")
+    ap.add_argument("--min-train-ctx", type=int, default=0,
+                    help="train only on rows with at least this many context tracks; "
+                         "evaluation always uses every row")
     ap.add_argument("--eval-sources", nargs="*", default=None,
                     help="sources to evaluate on (default: all, whatever training used)")
     ap.add_argument("--ctx-chop", type=float, default=0.0,
@@ -269,6 +272,11 @@ def main() -> None:
     print(f"successor index (window <= {config.N_CTX}): {len(index[0]):,} pairs", flush=True)
 
     sampler, indices = None, None
+    if args.min_train_ctx > 1:
+        keep = np.flatnonzero(np.asarray(train_ds.ctx_len) >= args.min_train_ctx)
+        indices = keep if indices is None else np.intersect1d(indices, keep)
+        print(f"training on ctx_len >= {args.min_train_ctx}: {len(indices):,} rows",
+              flush=True)
     if args.sources:
         names = meta["pool"]["sources"]
         codes = [names.index(n) for n in args.sources]
