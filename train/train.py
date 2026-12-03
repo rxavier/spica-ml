@@ -190,7 +190,24 @@ class ArtistNeighbours:
         return ids.astype(np.int64)
 
 
-def build_artist_negs(batch: dict, sampler: ArtistNeighbours, pool, index,
+class UniformNeighbours:
+    """The control for ``ArtistNeighbours``: the same number of extra candidates,
+    drawn uniformly instead of by artist.
+
+    It separates "the extra hard negatives changed the optimisation" from "the
+    artist rule poisoned the AB representation", which look identical in the result.
+    """
+
+    def __init__(self, pool, n_negs: int, seed: int = 0):
+        self.size = len(pool)
+        self.k = n_negs
+        self.rng = np.random.default_rng(seed)
+
+    def sample(self, artists: np.ndarray) -> np.ndarray:
+        return self.rng.integers(0, self.size, (len(artists), self.k)).astype(np.int64)
+
+
+def build_artist_negs(batch: dict, sampler, pool, index,
                       device: str) -> dict:
     """Sample, encode and mask the per-row same-artist negatives."""
     clen = batch["ctx_len"].numpy()
@@ -321,6 +338,10 @@ def main() -> None:
                     help="add this many same-artist candidates per row to every step; "
                          "the station never repeats an artist, and in-batch negatives "
                          "almost never contain one")
+    ap.add_argument("--random-negs", type=int, default=0,
+                    help="control for --artist-negs: the same number of extra "
+                         "candidates drawn uniformly, so the effect of the extra "
+                         "negatives can be told apart from the effect of the artist")
     ap.add_argument("--drop-artist-repeat", action="store_true",
                     help="drop training rows whose positive repeats an artist from the "
                          "context: production could not have offered them")
@@ -412,11 +433,15 @@ def main() -> None:
         loader_ds, batch_size=args.batch_size, shuffle=loader_shuffle, sampler=sampler,
         num_workers=args.workers, drop_last=True, persistent_workers=args.workers > 0,
     )
-    artist_negs, neg_pool = None, None
+    neg_sampler, neg_pool = None, None
     if args.artist_negs > 0:
         neg_pool = PoolData()
-        artist_negs = ArtistNeighbours(neg_pool, args.artist_negs)
+        neg_sampler = ArtistNeighbours(neg_pool, args.artist_negs)
         print(f"artist negatives: {args.artist_negs} per row", flush=True)
+    elif args.random_negs > 0:
+        neg_pool = PoolData()
+        neg_sampler = UniformNeighbours(neg_pool, args.random_negs)
+        print(f"random negatives: {args.random_negs} per row (control)", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total = len(train_loader) * args.epochs
     warmup = min(args.warmup, total)
@@ -438,8 +463,8 @@ def main() -> None:
                 batch["ctx_ab"] = augment_ab(batch["ctx_ab"], args.ab_jitter, args.ab_dropout)
                 batch["pos_ab"] = augment_ab(batch["pos_ab"], args.ab_jitter, args.ab_dropout)
             cmask = chop_mask(batch["ctx_len"], args.ctx_chop, args.ctx_min, config.N_CTX)
-            neg = (build_artist_negs(batch, artist_negs, neg_pool, index, args.device)
-                   if artist_negs is not None else None)
+            neg = (build_artist_negs(batch, neg_sampler, neg_pool, index, args.device)
+                   if neg_sampler is not None else None)
             logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos,
                                      ctx_mask=cmask, neg=neg)
             loss = torch.nn.functional.cross_entropy(
