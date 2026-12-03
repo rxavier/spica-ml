@@ -140,7 +140,7 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
                 better["model"] += ((lg > bm[:, None]) & ~blocked).sum(1)
                 del lg
                 for name, space in space_t.items():
-                    cs = anchor_vec[name][torch.from_numpy(sel).to(device)] @ space[lo:hi].T
+                    cs = anchor_vec[name][start:start + b] @ space[lo:hi].T
                     bc = torch.from_numpy(best[name]).to(device)
                     better[name] += ((cs > bc[:, None]) & ~blocked).sum(1)
         for name in names:
