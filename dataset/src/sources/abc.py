@@ -13,7 +13,7 @@ import datetime as dt
 import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
 import polars as pl
@@ -25,7 +25,7 @@ UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
 API = "https://music.abcradio.net.au/api/v1/plays/search.json"
 STATION = "triplej"
 PAGE = 100
-CONCURRENCY = 4
+CONCURRENCY = 64
 
 
 FEATURE = re.compile(r"\s*\[(?:ft|feat|featuring)\b[^\]]*\]", re.I)
@@ -49,31 +49,35 @@ def _days(start: str, end: str):
         d += dt.timedelta(days=1)
 
 
-def _fetch_day(client, day: dt.date) -> list[dict]:
-    got, offset = [], 0
-    while True:
-        params = {"station": STATION, "from": f"{day}T00:00:00Z",
-                  "to": f"{day}T23:59:59Z", "limit": PAGE, "offset": offset}
-        for attempt in range(4):
-            try:
-                r = client.get(API, params=params)
-                if r.status_code == 429 or r.status_code >= 500:
-                    time.sleep(min(30, 2**attempt))
-                    continue
-                r.raise_for_status()
-                doc = r.json()
-                break
-            except Exception:
-                if attempt == 3:
-                    return got
+def _page(client, day: dt.date, offset: int):
+    params = {"station": STATION, "from": f"{day}T00:00:00Z",
+              "to": f"{day}T23:59:59Z", "limit": PAGE, "offset": offset}
+    for attempt in range(4):
+        try:
+            r = client.get(API, params=params)
+            if r.status_code == 429 or r.status_code >= 500:
                 time.sleep(min(30, 2**attempt))
-        else:
-            return got
-        items = doc.get("items") or []
-        got += items
+                continue
+            r.raise_for_status()
+            return r.json()
+        except Exception:
+            if attempt == 3:
+                return {}
+            time.sleep(min(30, 2**attempt))
+    return {}
+
+
+def _fetch_day(client, day: dt.date) -> list[dict]:
+    """All pages of one day, in order. Sequential on purpose: nesting a second
+    thread pool inside the fetch pool deadlocked it."""
+    items, offset = [], 0
+    while True:
+        doc = _page(client, day, offset)
+        page = doc.get("items") or []
+        items += page
         offset += PAGE
-        if not items or len(got) >= (doc.get("total") or 0):
-            return got
+        if not page or len(items) >= (doc.get("total") or 0):
+            return items
 
 
 def fetch(start: str, end: str):
@@ -85,15 +89,22 @@ def fetch(start: str, end: str):
     limits = httpx.Limits(max_connections=CONCURRENCY * 2, max_keepalive_connections=CONCURRENCY)
     with httpx.Client(headers={"User-Agent": UA}, timeout=60, limits=limits) as client:
         def one(day):
-            return day, _fetch_day(client, day)
+            # serialise here: a parsed day is ~30 MB of Python objects, and those
+            # would sit in memory until the main thread wrote them
+            items = _fetch_day(client, day)
+            return day, (json.dumps(items) if items else "")
 
-        # fetch in threads, write from this one: a sqlite connection cannot cross
+        # fetch in threads, write from this one: a sqlite connection cannot cross.
+        # Write as each day completes — pool.map yields in submission order, so one
+        # retrying day would block every finished result behind it.
         with ThreadPoolExecutor(CONCURRENCY) as pool:
-            for i, (day, items) in enumerate(pool.map(one, todo), 1):
-                if items:
+            futures = [pool.submit(one, day) for day in todo]
+            for i, fut in enumerate(as_completed(futures), 1):
+                day, body = fut.result()
+                if body:
                     with conn:
                         conn.execute("insert or replace into days values (?,?,?)",
-                                     (day.isoformat(), int(time.time()), json.dumps(items)))
+                                     (day.isoformat(), int(time.time()), body))
                 if i % 100 == 0:
                     print(f"  days {i:,}/{len(todo):,}", flush=True)
     conn.close()
