@@ -34,13 +34,13 @@ below.
 
 | | rows |
 |---|---:|
-| train | 385,519 |
-| validation | 110,064 |
-| test | 55,184 |
-| catalogue (`features/tracks.parquet`) | 234,611 |
+| train | 384,559 |
+| validation | 109,799 |
+| test | 55,057 |
+| catalogue (`features/tracks.parquet`) | 234,412 |
 
 By source, in the training rows: KEXP 282,415 · BBC 6 Music 30,623 · WXYC
-26,916 · ABC Triple J 21,355 · Deezer 10,343 · Radio 1 9,023 · Radio 2 4,844.
+25,956 · ABC Triple J 21,355 · Deezer 10,343 · Radio 1 9,023 · Radio 2 4,844.
 
 ## Columns
 

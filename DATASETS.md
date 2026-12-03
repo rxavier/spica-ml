@@ -166,7 +166,7 @@ previous one joined with more data:
   sequences, once tracks without features have been dropped — an earlier
   year-based split existed here and was overwritten downstream, which made the
   column misleading.
-- 5,376,442 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
+- 5,370,615 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
   Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC 345,155)
 
 ### `output/tracks.parquet`
@@ -183,7 +183,7 @@ previous one joined with more data:
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions, AB high-level and AB lowlevel
-- Output: **234,611 recordings** (KEXP 149,769 · WXYC 32,061 · 6 Music 23,468 ·
+- Output: **234,412 recordings** (KEXP 149,769 · WXYC 31,862 · 6 Music 23,468 ·
   Radio 1 5,650 · Radio 2 3,781 · Deezer 12,980 · ABC 6,902), 606 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
@@ -204,7 +204,7 @@ previous one joined with more data:
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 5,376,442 assembled transitions become **550,767**
+  are dropped, so 5,376,442 assembled transitions become **549,415**
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -225,9 +225,9 @@ previous one joined with more data:
 
 | split | rows |
 |---|---:|
-| train | 385,519 |
-| val | 110,064 |
-| test | 55,184 |
+| train | 384,559 |
+| val | 109,799 |
+| test | 55,057 |
 
 ## Rebuild
 
