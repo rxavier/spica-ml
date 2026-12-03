@@ -1,5 +1,89 @@
 # Run leaderboard
 
+## Current corpus: `runs_v8`, December 2026
+
+`prep_strict` (no holes): 234,412 recordings, **385,975 train** / 109,596 val /
+53,844 test rows, seven sources. Every run below is `d_model 256`, 2-layer context
+transformer, batch 512, `--no-artist --no-genre`, selected on **val** R@1; test was
+touched only for the published model. Pooled 256 candidates, chance .0039.
+
+| run | what changed | val R@1 | macro R@1 |
+|---|---|---:|---:|
+| **strict** | — (the published model) | **.0806** | **.0475** |
+| strict-chop-cos | + `--ctx-chop 0.5 --min-neg-cos 0.85` | .0815 | .0469 |
+| strict-chop | + `--ctx-chop 0.5` | .0812 | .0469 |
+| min-ctx-2 | drops single-track contexts | .0758 | .0414 |
+| ipw05 | `--ipw-beta 0.5` (holes prep) | .0830 | .0474 |
+| cos85 | `--min-neg-cos 0.85` (holes prep) | .0847 | .0475 |
+| b1024 | batch 1024, 40 epochs (holes prep) | .0845 | .0480 |
+| src-kd | `--sources kexp deezer` (holes prep) | .0857 | .0445 |
+| no-lowlevel | drops the 442 lowlevel dims | .0565 | .0374 |
+| no-year | drops the year input | .0505 | .0294 |
+
+Read the clean-prep runs first. `ctx-chop` and `cos85` are **noise** there — paired
+per-row tests give +0.0006 (z=0.90) and +0.0004 (z=1.00), not the +7–13% they showed
+on the holes prep, where they were repairing hole-induced long contexts. The
+holes-prep numbers in the middle block are confounded: those runs trained on 559,881
+rows including 174k rows whose context skips an unlisted track, and that build costs
+≈7.6% against the same checkpoint evaluated on the strict catalogue (.0749 vs .0806).
+
+The two inputs that matter are **year** (−33%) and **lowlevel** (−25% on this corpus,
+far more than the ~5% measured on the old one).
+
+### The pooled number flatters the model
+
+6.9% of validation rows have a positive by an artist already in the context, and
+those rows are 5× easier (R@1 .309 vs .064). Production filters artist repeats, so
+the honest figure is the different-artist slice:
+
+| | overall | artist-repeat rows | different-artist rows |
+|---|---:|---:|---:|
+| strict | .0806 | .3093 (n=7,542) | **.0637** (n=102,054) |
+| strict-randnegs (control) | .0770 | .2596 | .0635 |
+| strict-artnegs | .0528 | .1692 | .0442 |
+
+### Library scale (no preselection)
+
+Whole catalogue, 234,412 recordings, context tracks and already-heard artists
+excluded, 2,000 rows:
+
+| | hit@32 | hit@1k | median rank |
+|---|---:|---:|---:|
+| model | 0.86% | 11.37% | 17,492 |
+| AB cosine (71) | 0.05% | 1.99% | 77,121 |
+| random | 0.014% | 0.44% | 113,482 |
+
+Ranked against **every observed successor** of the anchor (median 12 per anchor,
+from the training split) instead of the single historical positive: `hit@1 2.05%`,
+`hit@10 6.90%`, `hit@32 13.10%`, `hit@100 23.10%`, against AB cosine 1.00 / 1.20 /
+1.75 / 4.05%. Held out (successor sets from val, own positive dropped): `hit@1
+0.45%`, `hit@32 4.98%`.
+
+### Negative results, kept so they are not retried blind
+
+- **Holes** (`SPICA_MAX_MISSING=1`, train only): +174k rows, longer contexts, and
+  −7.6%. Not adopted.
+- **Same-artist negatives** (`--artist-negs`): fixes the 59% artist-repeat top-1
+  (down to 4.8%) but costs 30% of different-artist R@1 (.0637 → .0442). AB features
+  fingerprint artists (same-artist cosine .38 vs .02 random, artist retrieval top-1
+  35%), so penalising repeats penalises similarity. The `--random-negs` control
+  (.0635) shows the cost is the artist rule, not the extra candidates.
+- **Anchor delta** (`--anchor-delta`, candidate−anchor raw features): −0.0024,
+  paired z = −3.32. The head already had the interaction.
+- **Cosine preselection** on AB features offers the true next track in the top 32
+  only 0.30% of the time; 0.05–0.22% for `hit@32` under production filters.
+
+### Feature provenance
+
+AcousticBrainz's own extractor (`v2.1_beta2`, "music 1.0") run over library FLACs,
+compared with AB's stored lowlevel for the 125 tracks whose duration matches within
+0.05 s: per-dim correlation across tracks median 0.86; in the model's z-space 77% of
+dims move by under 0.1 sd; the 71 high-level dims agree at mean r 0.80, MAE 0.046 —
+against AB's own duplicate-submission ceiling of r ≈ 0.82. Locally computed features
+are therefore indistinguishable from another AB submission.
+
+## Historical: `prep_v2`, before The Current was removed
+
 Pooled evaluation, 257 candidates, test split, chance **0.0039**. All numbers are
 on the `prep_v2` arrays (HF dataset revision `v2`), trained on `kexp deezer` only.
 
