@@ -6,7 +6,7 @@ https://huggingface.co/datasets/rxavier/spica
 This document describes how the intermediate files are produced.
 
 Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
-Radio 1, Radio 2) and **WXYC** (Chapel Hill college radio). The Current is not part
+Radio 1, Radio 2), **WXYC** (Chapel Hill college radio) and **ABC Triple J**. The Current is not part
 of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
 artists covering half of them) and including it cost 22% on KEXP and 42% on
 Deezer, while adding nothing to KEXP when trained on its own.
@@ -147,6 +147,16 @@ previous one joined with more data:
 - Ordered by `play_order` within a `show_id`; `entry_type` filters out talk
 - No durations, so `gap_next` is the interval between consecutive *starts*
 
+### `source/abc/plays.parquet`
+
+- Producer: `sources.abc fetch` then `sources.abc build`
+- Input: `music.abcradio.net.au/api/v1/plays/search.json`, paged 100 at a time
+- Output: 528,210 plays over 1,910 days (2015–2019 complete, 2020–21 partial)
+- Ordered by `played_time`; no programme grouping, so a day is the unit and the
+  merge splits it where the silence between tracks exceeds two minutes
+- Titles are dedecorated: `Song [Ft. Someone]` keeps its recording identity
+  (version markers like `(Live)` are left alone)
+
 ### `output/transitions.parquet`
 
 - Producer: `dataset.build_dataset`
@@ -156,14 +166,14 @@ previous one joined with more data:
   sequences, once tracks without features have been dropped — an earlier
   year-based split existed here and was overwritten downstream, which made the
   column misleading.
-- 5,031,287 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
-  Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847)
+- 5,376,442 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
+  Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC 345,155)
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
-- 2,791,230 source-keyed tracks (KEXP 1,742,145 · WXYC 441,742 · BBC 6 Music
-  239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer 59,558)
+- 2,851,037 source-keyed tracks (KEXP 1,742,145 · WXYC 441,742 · BBC 6 Music
+  239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer 59,558 · ABC 59,807)
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
 - `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
@@ -173,8 +183,8 @@ previous one joined with more data:
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions, AB high-level and AB lowlevel
-- Output: **227,080 recordings** (KEXP 149,769 · WXYC 32,061 · 6 Music 23,468 ·
-  Radio 1 5,064 · Radio 2 3,738 · Deezer 12,980), 606 columns
+- Output: **234,611 recordings** (KEXP 149,769 · WXYC 32,061 · 6 Music 23,468 ·
+  Radio 1 5,650 · Radio 2 3,781 · Deezer 12,980 · ABC 6,902), 606 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
@@ -194,7 +204,7 @@ previous one joined with more data:
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 5,031,287 assembled transitions become **518,337**
+  are dropped, so 5,376,442 assembled transitions become **550,767**
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -215,9 +225,9 @@ previous one joined with more data:
 
 | split | rows |
 |---|---:|
-| train | 362,996 |
-| val | 103,418 |
-| test | 51,923 |
+| train | 385,519 |
+| val | 110,064 |
+| test | 55,184 |
 
 ## Rebuild
 
