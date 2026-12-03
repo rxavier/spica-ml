@@ -76,6 +76,9 @@ class _Positives:
 def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
                   device: str = "cpu", seed: int = 0, limit: int = 0,
                   row_subset: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    # evaluations are normally called mid-training, where the model is in train
+    # mode: without this, dropout stays active and every score is depressed
+    model.eval()
     pool = PoolData()
     rng = np.random.default_rng(seed)
     rows = np.arange(len(data)) if row_subset is None else np.asarray(row_subset)
