@@ -143,10 +143,24 @@ def stratified(scores, data: SplitData, rows: np.ndarray) -> dict:
     out = {"overall": metrics(ranks(scores), n_cand)}
     names = data.meta["pool"]["sources"]
     src = np.asarray(data.source)[rows]
+    per_source = {}
     for code, name in enumerate(names):
         keep = src == code
         if keep.any():
-            out[f"source:{name}"] = metrics(ranks(scores[keep]), n_cand)
+            m = metrics(ranks(scores[keep]), n_cand)
+            out[f"source:{name}"] = m
+            per_source[name] = m
+
+    # Equal weight per source: the pooled number is dominated by whichever source
+    # happens to have the most rows, which is not the question a library-agnostic
+    # model is asked. Sources with fewer than MIN_MACRO_ROWS are recorded but not
+    # averaged, so a 500-row slice cannot move the summary.
+    MIN_MACRO_ROWS = 1000
+    big = [m for m in per_source.values() if m["n"] >= MIN_MACRO_ROWS]
+    if big:
+        keys = ("r@1", "hit@10", "mrr", "ndcg@10")
+        out["macro"] = {k: float(np.mean([m[k] for m in big])) for k in keys}
+        out["macro"]["sources"] = len(big)
     ctx_len = np.asarray(data.ctx_len)[rows]
     for label, keep in (("ctx_len:1", ctx_len == 1), ("ctx_len:2", ctx_len == 2),
                         ("ctx_len:3+", ctx_len >= 3)):
