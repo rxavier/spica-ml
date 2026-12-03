@@ -68,7 +68,7 @@ class _Positives:
         n, k = self.ids.shape
         self.ab = features["ab"].reshape(n, k, -1)
         self.artist = features["artist"].reshape(n, k)
-        self.year = features["year"].reshape(n, k)
+        self.year = features["year"].reshape(n, k, -1)
         self.genre = features["genre"].reshape(n, k, -1)
         self.lowlevel = features["lowlevel"].reshape(n, k, -1)
 
