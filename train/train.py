@@ -228,6 +228,9 @@ def main() -> None:
                     help="zero the pooled context: a context-free null test")
     ap.add_argument("--sources", nargs="*", default=None,
                     help="sources to train on (default: all)")
+    ap.add_argument("--eval-test", action="store_true",
+                    help="also score the held-out test split; off by default so model "
+                         "selection cannot see it")
     ap.add_argument("--min-train-ctx", type=int, default=0,
                     help="train only on rows with at least this many context tracks; "
                          "evaluation always uses every row")
@@ -378,7 +381,8 @@ def main() -> None:
     ckpt = torch.load(run / "best.pt", map_location=args.device, weights_only=False)
     model.load_state_dict(ckpt["model"])
     results = []
-    for split in ("val", "test"):
+    # test is held out: evaluated once, deliberately, with --eval-test
+    for split in (("val", "test") if args.eval_test else ("val",)):
         results.append(evaluate.pooled_evaluate(
             model, split, keys=args.pooled_k, device=args.device, name=args.name,
             sources=args.eval_sources,
