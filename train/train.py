@@ -139,10 +139,12 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     rows = cand.shape[0]
     delta = None
     if model.use_delta:
+        pos_ab = batch["pos_ab"].to(device)
+        pos_ll = batch["pos_lowlevel"].to(device)
         delta = model.anchor_delta(
             batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
-            batch["pos_ab"].to(device).unsqueeze(1),
-            batch["pos_lowlevel"].to(device).unsqueeze(1),
+            pos_ab.unsqueeze(0).expand(rows, rows, -1),
+            pos_ll.unsqueeze(0).expand(rows, rows, -1),
         )
     logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask,
                          delta=delta)
