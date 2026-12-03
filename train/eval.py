@@ -112,8 +112,14 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
                 batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
                 batch["ctx_lowlevel"].to(device), mask,
             )
+            delta = None
+            if getattr(model, "use_delta", False):
+                delta = model.anchor_delta(
+                    batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
+                    ab, lowlevel)
             logits = model.score(
-                summary, model.encode_tracks(ab, artist, year, genre, lowlevel), ctx, mask
+                summary, model.encode_tracks(ab, artist, year, genre, lowlevel), ctx, mask,
+                delta=delta,
             )
         scores = logits.float().cpu().numpy()
         # A candidate that *is* the row's positive would tie with the truth.

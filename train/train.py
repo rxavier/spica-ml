@@ -46,12 +46,14 @@ def model_config(args) -> ModelConfig:
         ff=getattr(args, "ff", 256),
         use_context=not (getattr(args, "null_context", False)
                          or getattr(args, "no_context", False)),
+        use_delta=getattr(args, "anchor_delta", False),
     )
 
 
 def build_model(args, meta: dict) -> Ranker:
     cfg = model_config(args)
-    cfg = replace(cfg, lowlevel_dim=len(meta["lowlevel"]["columns"]))
+    ll_dim = len(meta["lowlevel"]["columns"])
+    cfg = replace(cfg, lowlevel_dim=ll_dim, delta_dim=config.AB_DIM + ll_dim)
     return Ranker(cfg, meta["n_artists"], config.N_CTX)
 
 
@@ -135,7 +137,15 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
         batch["pos_lowlevel"].to(device),
     )
     rows = cand.shape[0]
-    logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask)
+    delta = None
+    if model.use_delta:
+        delta = model.anchor_delta(
+            batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
+            batch["pos_ab"].to(device).unsqueeze(1),
+            batch["pos_lowlevel"].to(device).unsqueeze(1),
+        )
+    logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask,
+                         delta=delta)
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
                            device, index, min_cos, ctx_mask=mask)
     logits = logits.masked_fill(~keep, float("-inf"))
@@ -148,7 +158,14 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
             neg["genre"].to(device).reshape(rows, k, -1),
             neg["lowlevel"].to(device).reshape(rows, k, -1),
         )
-        extra_logits = model.score(summary, extra, ctx, mask)
+        extra_delta = None
+        if model.use_delta:
+            extra_delta = model.anchor_delta(
+                batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
+                neg["ab"].to(device).reshape(rows, k, -1),
+                neg["lowlevel"].to(device).reshape(rows, k, -1),
+            )
+        extra_logits = model.score(summary, extra, ctx, mask, delta=extra_delta)
         logits = torch.cat([logits, extra_logits.masked_fill(~neg["keep"].to(device),
                                                              float("-inf"))], dim=1)
     return logits
@@ -327,6 +344,10 @@ def main() -> None:
     ap.add_argument("--layers", type=int, default=ModelConfig().layers)
     ap.add_argument("--nhead", type=int, default=ModelConfig().nhead)
     ap.add_argument("--ff", type=int, default=ModelConfig().ff)
+    ap.add_argument("--anchor-delta", action="store_true",
+                    help="feed candidate-minus-anchor deltas of the raw AB and "
+                         "lowlevel features to the head: the transition itself, "
+                         "rather than only two absolute descriptions")
     ap.add_argument("--null-context", action="store_true",
                     help="zero the pooled context: a context-free null test")
     ap.add_argument("--sources", nargs="*", default=None,

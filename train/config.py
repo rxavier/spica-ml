@@ -93,6 +93,12 @@ class ModelConfig:
     use_lowlevel: bool = True
     lowlevel_dim: int = LOWLEVEL_DIM  # overwritten from the prepared data
     use_context: bool = True  # False zeroes the summary: the null test
+    # Feed the candidate-minus-anchor delta of the raw features (AB + lowlevel) to
+    # the head. The encoder stays context-free so the catalogue can be precomputed;
+    # the delta is per (anchor, candidate) and costs a subtraction plus one small
+    # linear at scoring time.
+    use_delta: bool = False
+    delta_dim: int = AB_DIM + LOWLEVEL_DIM  # overwritten from the prepared data
 
 
 def run_dir(name: str) -> Path:

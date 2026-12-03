@@ -40,8 +40,14 @@ class Ranker(nn.Module):
             self.cross = nn.MultiheadAttention(d, cfg.nhead, dropout=cfg.dropout,
                                                batch_first=True)
             self.cross_norm = nn.LayerNorm(d)
+        self.use_delta = cfg.use_delta
+        if cfg.use_delta:
+            self.delta_net = nn.Sequential(
+                nn.Linear(cfg.delta_dim, d), nn.GELU(), nn.LayerNorm(d)
+            )
         self.head = nn.Sequential(
-            nn.Linear(3 * d, d), nn.GELU(), nn.Dropout(cfg.dropout), nn.Linear(d, 1)
+            nn.Linear((4 if cfg.use_delta else 3) * d, d), nn.GELU(),
+            nn.Dropout(cfg.dropout), nn.Linear(d, 1)
         )
 
     def encode_tracks(
@@ -89,12 +95,29 @@ class Ranker(nn.Module):
                                                                         ).clamp(min=1.0)
         return ctx, summary
 
+    def anchor_delta(self, ctx_ab: torch.Tensor, ctx_lowlevel: torch.Tensor,
+                     ctx_mask: torch.Tensor, cand_ab: torch.Tensor,
+                     cand_lowlevel: torch.Tensor) -> torch.Tensor:
+        """Candidate minus the most recent context track, per raw feature.
+
+        The encoder stays context-free so the catalogue can be precomputed; this is
+        the only place where two tracks are subtracted rather than compared as
+        encoded embeddings.
+        """
+        last = ctx_mask.long().sum(1).clamp(min=1) - 1
+        rows = torch.arange(ctx_ab.shape[0], device=ctx_ab.device)
+        anchor_ab = ctx_ab[rows, last]
+        anchor_ll = ctx_lowlevel[rows, last]
+        return torch.cat([cand_ab - anchor_ab.unsqueeze(1),
+                          cand_lowlevel - anchor_ll.unsqueeze(1)], dim=-1)
+
     def score(
         self,
         summary: torch.Tensor,
         cand: torch.Tensor,
         ctx: torch.Tensor | None = None,
         ctx_mask: torch.Tensor | None = None,
+        delta: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Logits of shape [batch, candidates] for precomputed candidate embeddings."""
         if self.use_transformer and ctx is not None and ctx_mask is not None:
@@ -102,7 +125,12 @@ class Ranker(nn.Module):
                                      need_weights=False)
             cand = self.cross_norm(cand + attended)
         ctx = summary.unsqueeze(1).expand_as(cand)
-        return self.head(torch.cat([cand, ctx, cand * ctx], dim=-1)).squeeze(-1)
+        parts = [cand, ctx, cand * ctx]
+        if self.use_delta:
+            if delta is None:
+                raise ValueError("score() needs delta for a --anchor-delta model")
+            parts.append(self.delta_net(delta))
+        return self.head(torch.cat(parts, dim=-1)).squeeze(-1)
 
     def forward(
         self,
@@ -122,4 +150,7 @@ class Ranker(nn.Module):
         ctx, summary = self.encode_context(ctx_ab, ctx_artist, ctx_year, ctx_genre,
                                            ctx_lowlevel, ctx_mask)
         cand = self.encode_tracks(cand_ab, cand_artist, cand_year, cand_genre, cand_lowlevel)
-        return self.score(summary, cand, ctx, ctx_mask)
+        delta = None
+        if self.use_delta:
+            delta = self.anchor_delta(ctx_ab, ctx_lowlevel, ctx_mask, cand_ab, cand_lowlevel)
+        return self.score(summary, cand, ctx, ctx_mask, delta=delta)
