@@ -25,7 +25,7 @@ from torch.utils.data import DataLoader
 from . import config
 from . import eval as evaluate
 from .config import ModelConfig
-from .data.dataset import SplitData, load_meta
+from .data.dataset import PoolData, SplitData, load_meta
 from .models.ranker import Ranker
 
 
@@ -117,7 +117,8 @@ def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device
 def forward_inbatch(model: Ranker, batch: dict, device: str,
                     index: tuple[np.ndarray, int] | None = None,
                     min_cos: float = 0.0,
-                    ctx_mask: torch.Tensor | None = None) -> torch.Tensor:
+                    ctx_mask: torch.Tensor | None = None,
+                    neg: dict | None = None) -> torch.Tensor:
     if ctx_mask is not None:
         mask = ctx_mask.to(device)
     else:
@@ -137,7 +138,92 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask)
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
                            device, index, min_cos, ctx_mask=mask)
-    return logits.masked_fill(~keep, float("-inf"))
+    logits = logits.masked_fill(~keep, float("-inf"))
+    if neg is not None:
+        k = neg["ids"].shape[1]
+        extra = model.encode_tracks(
+            neg["ab"].to(device).reshape(rows, k, -1),
+            neg["artist"].to(device).reshape(rows, k),
+            neg["year"].to(device).reshape(rows, k, -1),
+            neg["genre"].to(device).reshape(rows, k, -1),
+            neg["lowlevel"].to(device).reshape(rows, k, -1),
+        )
+        extra_logits = model.score(summary, extra, ctx, mask)
+        logits = torch.cat([logits, extra_logits.masked_fill(~neg["keep"].to(device),
+                                                             float("-inf"))], dim=1)
+    return logits
+
+
+class ArtistNeighbours:
+    """Candidates that share the anchor's artist.
+
+    The station never plays the same artist twice, and 59% of the model's top picks
+    over the catalogue are exactly that, because in-batch negatives almost never
+    contain one and the rule is therefore never learned. These are unambiguous
+    negatives: same artist, not a recorded successor of the anchor.
+    """
+
+    def __init__(self, pool, n_negs: int, seed: int = 0):
+        self.pool = pool
+        self.k = n_negs
+        self.rng = np.random.default_rng(seed)
+        artist = np.asarray(pool.artist)
+        self.order = np.argsort(artist, kind="stable")
+        uniq, first, counts = np.unique(artist[self.order], return_index=True,
+                                        return_counts=True)
+        size = int(artist.max()) + 1
+        self.first = np.full(size, -1, dtype=np.int64)
+        self.count = np.zeros(size, dtype=np.int64)
+        self.first[uniq] = first
+        self.count[uniq] = counts
+
+    def sample(self, artists: np.ndarray) -> np.ndarray:
+        """[B] artist ids -> [B, k] pool ids of other tracks by that artist."""
+        first = self.first[artists]
+        count = self.count[artists]
+        ok = count > 0
+        draw = self.rng.random((len(artists), self.k))
+        idx = first[:, None] + np.minimum((draw * count[:, None]).astype(np.int64),
+                                          count[:, None] - 1)
+        ids = self.order[np.maximum(idx, 0)]
+        ids[~ok] = -1
+        return ids.astype(np.int64)
+
+
+def build_artist_negs(batch: dict, sampler: ArtistNeighbours, pool, index,
+                      device: str) -> dict:
+    """Sample, encode and mask the per-row same-artist negatives."""
+    clen = batch["ctx_len"].numpy()
+    artist = batch["ctx_artist"].numpy()
+    anchor_artist = artist[np.arange(len(clen)), np.maximum(clen - 1, 0)]
+    ids = sampler.sample(anchor_artist)
+    k = ids.shape[1]
+
+    pos = batch["pos_pool"].numpy().astype(np.int64)
+    ctx = batch["ctx_pool"].numpy().astype(np.int64)
+    anchor = batch["anchor"].numpy().astype(np.int64)
+    keep = ids >= 0
+    keep &= ids != pos[:, None]
+    keep &= ~(ids[:, :, None] == ctx[:, None, :]).any(-1)
+    # one copy of each candidate: duplicates would each get probability mass
+    first_seen = np.ones_like(keep, dtype=bool)
+    for j in range(1, k):
+        first_seen[:, j] = ~(ids[:, j:j + 1] == ids[:, :j]).any(-1)
+    keep &= first_seen
+    if index is not None:
+        keys, n_pool = index
+        q = anchor[:, None] * n_pool + np.maximum(ids, 0)
+        j = np.clip(np.searchsorted(keys, q), 0, len(keys) - 1)
+        keep &= ~(keys[j] == q)
+
+    feats = pool.batch(np.maximum(ids.reshape(-1), 0))
+    return {
+        "ids": torch.from_numpy(ids),
+        "keep": torch.from_numpy(keep),
+        "ab": feats["ab"], "artist": feats["artist"], "year": feats["year"],
+        "genre": feats["genre"], "lowlevel": feats["lowlevel"],
+    }
+
 
 
 def chop_mask(ctx_len: torch.Tensor, p: float, minimum: int, n_ctx: int):
@@ -231,6 +317,13 @@ def main() -> None:
     ap.add_argument("--eval-test", action="store_true",
                     help="also score the held-out test split; off by default so model "
                          "selection cannot see it")
+    ap.add_argument("--artist-negs", type=int, default=0,
+                    help="add this many same-artist candidates per row to every step; "
+                         "the station never repeats an artist, and in-batch negatives "
+                         "almost never contain one")
+    ap.add_argument("--drop-artist-repeat", action="store_true",
+                    help="drop training rows whose positive repeats an artist from the "
+                         "context: production could not have offered them")
     ap.add_argument("--min-train-ctx", type=int, default=0,
                     help="train only on rows with at least this many context tracks; "
                          "evaluation always uses every row")
@@ -280,6 +373,16 @@ def main() -> None:
         indices = keep if indices is None else np.intersect1d(indices, keep)
         print(f"training on ctx_len >= {args.min_train_ctx}: {len(indices):,} rows",
               flush=True)
+    if args.drop_artist_repeat:
+        ca = np.asarray(train_ds.ctx_artist)
+        cl = np.asarray(train_ds.ctx_len)
+        pa = np.asarray(train_ds.pos_artist)
+        repeat = ((ca == pa[:, None])
+                  & (np.arange(config.N_CTX)[None, :] < cl[:, None])).any(1)
+        keep = np.flatnonzero(~repeat)
+        indices = keep if indices is None else np.intersect1d(indices, keep)
+        print(f"dropping artist repeats: {repeat.mean():.1%} of rows, "
+              f"{len(indices):,} left", flush=True)
     if args.sources:
         names = meta["pool"]["sources"]
         codes = [names.index(n) for n in args.sources]
@@ -309,6 +412,11 @@ def main() -> None:
         loader_ds, batch_size=args.batch_size, shuffle=loader_shuffle, sampler=sampler,
         num_workers=args.workers, drop_last=True, persistent_workers=args.workers > 0,
     )
+    artist_negs, neg_pool = None, None
+    if args.artist_negs > 0:
+        neg_pool = PoolData()
+        artist_negs = ArtistNeighbours(neg_pool, args.artist_negs)
+        print(f"artist negatives: {args.artist_negs} per row", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total = len(train_loader) * args.epochs
     warmup = min(args.warmup, total)
@@ -330,8 +438,10 @@ def main() -> None:
                 batch["ctx_ab"] = augment_ab(batch["ctx_ab"], args.ab_jitter, args.ab_dropout)
                 batch["pos_ab"] = augment_ab(batch["pos_ab"], args.ab_jitter, args.ab_dropout)
             cmask = chop_mask(batch["ctx_len"], args.ctx_chop, args.ctx_min, config.N_CTX)
+            neg = (build_artist_negs(batch, artist_negs, neg_pool, index, args.device)
+                   if artist_negs is not None else None)
             logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos,
-                                     ctx_mask=cmask)
+                                     ctx_mask=cmask, neg=neg)
             loss = torch.nn.functional.cross_entropy(
                 logits.float(), torch.arange(logits.shape[0], device=logits.device)
             )

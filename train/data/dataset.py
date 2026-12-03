@@ -107,6 +107,7 @@ class SplitData(Dataset):
             "ctx_year": year_features(self.ctx_year[i], self.year_mean, self.year_std),
             "ctx_genre": torch.from_numpy(unpack_genre(np.array(self.ctx_genre[i]))),
             "ctx_lowlevel": self.lowlevel_of(np.asarray(self.ctx_pool[i])),
+            "ctx_pool": torch.from_numpy(np.array(self.ctx_pool[i], dtype=np.int64)),
             "ctx_len": torch.tensor(n, dtype=torch.long),
             "pos_ab": torch.from_numpy(np.array(self.pos_ab[i])),
             "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
