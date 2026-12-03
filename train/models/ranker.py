@@ -150,7 +150,7 @@ class Ranker(nn.Module):
         ctx, summary = self.encode_context(ctx_ab, ctx_artist, ctx_year, ctx_genre,
                                            ctx_lowlevel, ctx_mask)
         cand = self.encode_tracks(cand_ab, cand_artist, cand_year, cand_genre, cand_lowlevel)
-        delta = None
+        delta: torch.Tensor | None = None
         if self.use_delta:
             delta = self.anchor_delta(ctx_ab, ctx_lowlevel, ctx_mask, cand_ab, cand_lowlevel)
         return self.score(summary, cand, ctx, ctx_mask, delta=delta)
