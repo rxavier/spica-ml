@@ -161,6 +161,15 @@ def build() -> None:
     holding in Python before writing once.
     """
     conn = bbc_store.connect()
+    if conn.execute("select count(*) from plays").fetchone()[0]:
+        rows = [dict(zip(("station", "airdate", "pid", "programme", "position", "offset",
+                          "duration", "gap_next", "artist", "title", "artist_mbid"), r))
+                for r in conn.execute("select station, airdate, pid, programme, position, "
+                                      "offset, duration, gap_next, artist, title, artist_mbid "
+                                      "from plays order by station, airdate, pid, position")]
+        conn.close()
+        _write(rows)
+        return
     pid_meta: dict[str, tuple[str, str]] = {}
     for station, airdate, body in conn.execute("select station, airdate, body from schedules"):
         for pid in set(PID.findall(body)):
@@ -220,16 +229,81 @@ def build() -> None:
     print(pl.read_parquet(out, columns=["airdate", "pid", "artist", "title"]).head(5))
 
 
+def compact() -> None:
+    """Move the tracklists out of the cached pages into `plays`, then reclaim."""
+    conn = bbc_store.connect()
+    if conn.execute("select count(*) from plays").fetchone()[0]:
+        print("already compacted")
+        conn.close()
+        return
+    meta: dict[str, tuple[str, str]] = {}
+    for station, airdate, body in conn.execute("select station, airdate, body from schedules"):
+        for pid in set(PID.findall(body)):
+            meta.setdefault(pid, (station, airdate))
+    print(f"programmes: {len(meta):,}", flush=True)
+    with conn:
+        conn.executemany("insert or replace into programmes values (?,?,?)",
+                         [(pid, s_, a) for pid, (s_, a) in meta.items()])
+
+    n = 0
+    buf = []
+    for pid, body in conn.execute("select pid, body from segments"):
+        m = meta.get(pid)
+        if not m:
+            continue
+        station, airdate = m
+        segs = _music_segments(body)
+        if not segs:
+            continue
+        segs.sort(key=lambda x: (x[0] is None, x[0] or 0))
+        for i, (offset, duration, artist, track, mbid) in enumerate(segs):
+            gap = None
+            if i + 1 < len(segs) and offset is not None and segs[i + 1][0] is not None and duration:
+                gap = segs[i + 1][0] - (offset + duration)
+            buf.append((station, airdate, pid, None, i, offset, duration, gap, artist,
+                        track, mbid))
+        n += 1
+        if len(buf) >= 50_000:
+            with conn:
+                conn.executemany("insert or replace into plays values "
+                                 "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+            buf.clear()
+        if n % 5000 == 0:
+            print(f"  programmes {n:,}", flush=True)
+    if buf:
+        with conn:
+            conn.executemany("insert or replace into plays values "
+                             "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+    print("clearing bodies", flush=True)
+    with conn:
+        conn.execute("update schedules set body=''")
+        conn.execute("update segments set body=''")
+    print("vacuuming", flush=True)
+    conn.execute("VACUUM")
+    conn.close()
+    print("done", flush=True)
+
+
+def _write(rows: list[dict]) -> None:
+    out = config.BBC_DIR / "plays.parquet"
+    df = pl.DataFrame(rows, infer_schema_length=None)
+    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} programmes",
+          flush=True)
+    df.sort(["station", "airdate", "pid", "position"]).write_parquet(out)
+
+
 def main() -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["fetch", "build"])
+    ap.add_argument("step", choices=["fetch", "build", "compact"])
     ap.add_argument("--start", default="2010-01-01")
     ap.add_argument("--end", default="2022-12-31")
     args = ap.parse_args()
     if args.step == "fetch":
         asyncio.run(fetch(args.start, args.end))
+    elif args.step == "compact":
+        compact()
     else:
         build()
 

@@ -21,6 +21,29 @@ CREATE TABLE IF NOT EXISTS segments (
     fetched_at INTEGER NOT NULL,
     body       TEXT NOT NULL
 );
+
+-- Compacted form: the raw pages are ~6 GB of schedule HTML and segment JSON
+-- whose only lasting value is the ordered tracklist.
+CREATE TABLE IF NOT EXISTS programmes (
+    pid        TEXT PRIMARY KEY,
+    station    TEXT NOT NULL,
+    airdate    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plays (
+    station     TEXT NOT NULL,
+    airdate     TEXT NOT NULL,
+    pid         TEXT NOT NULL,
+    programme   TEXT,
+    position    INTEGER NOT NULL,
+    offset      INTEGER,
+    duration    INTEGER,
+    gap_next    INTEGER,
+    artist      TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    artist_mbid TEXT,
+    PRIMARY KEY (pid, position)
+);
 """
 
 

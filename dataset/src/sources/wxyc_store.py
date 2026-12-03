@@ -14,6 +14,23 @@ CREATE TABLE IF NOT EXISTS windows (
     fetched_at INTEGER NOT NULL,
     body       TEXT NOT NULL
 );
+
+-- Compacted form: the raw windows are ~1.8 GB of flowsheet JSON; the plays are
+-- a few hundred rows a day.
+CREATE TABLE IF NOT EXISTS plays (
+    airdate      TEXT NOT NULL,
+    pid          TEXT NOT NULL,
+    programme    TEXT,
+    position     INTEGER NOT NULL,
+    offset       INTEGER NOT NULL,
+    duration     INTEGER,
+    gap_next     INTEGER,
+    artist       TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    release_year INTEGER,
+    station_tags TEXT,
+    PRIMARY KEY (pid, position)
+);
 """
 
 

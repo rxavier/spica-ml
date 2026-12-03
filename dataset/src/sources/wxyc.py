@@ -73,6 +73,18 @@ def fetch(start: str, end: str):
 
 def build() -> None:
     conn = wxyc_store.connect()
+    if conn.execute("select count(*) from plays").fetchone()[0]:
+        keys = ("airdate", "pid", "programme", "position", "offset", "duration", "gap_next",
+                "artist", "title", "release_year", "station_tags")
+        rows = [dict(zip(keys, r), station="wxyc", artist_mbid=None)
+                for r in conn.execute("select airdate, pid, programme, position, offset, "
+                                      "duration, gap_next, artist, title, release_year, "
+                                      "station_tags from plays order by airdate, pid, position")]
+        for r in rows:
+            r["station_tags"] = json.loads(r["station_tags"]) if r["station_tags"] else []
+        conn.close()
+        _write(rows)
+        return
     rows = []
     for (body,) in conn.execute("select body from windows"):
         try:
@@ -117,12 +129,76 @@ def build() -> None:
                                      if str(t).strip().lower() != "non-music"],
                 })
     conn.close()
-    if not rows:
-        print("no windows cached yet")
+    _write(rows)
+
+
+def compact() -> None:
+    """Move plays out of the cached windows into `plays`, then reclaim."""
+    conn = wxyc_store.connect()
+    if conn.execute("select count(*) from plays").fetchone()[0]:
+        print("already compacted")
+        conn.close()
         return
+    buf = []
+    for i, (body,) in enumerate(conn.execute("select body from windows"), 1):
+        try:
+            doc = json.loads(body)
+        except json.JSONDecodeError:
+            continue
+        shows = {s_["id"]: s_ for s_ in doc.get("shows") or []}
+        by_show: dict = {}
+        for e in doc.get("entries") or []:
+            if (e.get("entry_type") or "track") != "track":
+                continue
+            if not e.get("artist_name") or not e.get("track_title"):
+                continue
+            by_show.setdefault(e.get("show_id"), []).append(e)
+        for show_id, entries in by_show.items():
+            entries.sort(key=lambda x: x.get("play_order") or 0)
+            show = shows.get(show_id) or {}
+            rows = []
+            for e in entries:
+                try:
+                    start = dt.datetime.fromisoformat(
+                        str(e.get("add_time")).replace("Z", "+00:00"))
+                except Exception:
+                    continue
+                rows.append((start, e))
+            for j, (start, e) in enumerate(rows):
+                gap = int((rows[j + 1][0] - start).total_seconds()) if j + 1 < len(rows) else None
+                tags = [str(t) for t in (e.get("styles") or []) + (e.get("genres") or [])
+                        if str(t).strip().lower() != "non-music"]
+                buf.append((
+                    start.date().isoformat(), str(show_id),
+                    show.get("show_name") or show.get("dj_name"),
+                    int(e.get("play_order") or j), int(start.timestamp()), None, gap,
+                    e["artist_name"], e["track_title"], e.get("release_year"),
+                    json.dumps(tags) if tags else None,
+                ))
+        if len(buf) >= 50_000:
+            with conn:
+                conn.executemany("insert or replace into plays values "
+                                 "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+            buf.clear()
+        if i % 50 == 0:
+            print(f"  windows {i:,}", flush=True)
+    if buf:
+        with conn:
+            conn.executemany("insert or replace into plays values "
+                             "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+    print("clearing bodies", flush=True)
+    with conn:
+        conn.execute("update windows set body=''")
+    print("vacuuming", flush=True)
+    conn.execute("VACUUM")
+    conn.close()
+    print("done", flush=True)
+
+
+def _write(rows: list[dict]) -> None:
     out = config.WXYC_DIR / "plays.parquet"
-    df = pl.DataFrame(rows).sort(["airdate", "pid", "position"])
-    df.write_parquet(out)
+    df = pl.DataFrame(rows, infer_schema_length=None)
+    df.sort(["airdate", "pid", "position"]).write_parquet(out)
     print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows "
           f"and {df['airdate'].n_unique():,} days")
 
@@ -131,12 +207,14 @@ def main() -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["fetch", "build"])
+    ap.add_argument("step", choices=["fetch", "build", "compact"])
     ap.add_argument("--start", default="2010-01-01")
     ap.add_argument("--end", default="2022-12-31")
     a = ap.parse_args()
     if a.step == "fetch":
         fetch(a.start, a.end)
+    elif a.step == "compact":
+        compact()
     else:
         build()
 
