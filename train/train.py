@@ -152,11 +152,11 @@ def chop_mask(ctx_len: torch.Tensor, p: float, minimum: int, n_ctx: int):
     pick = torch.rand(rows) < p
     if not pick.any():
         return None
-    lo = torch.full_like(ctx_len, minimum).clamp(max=ctx_len)
+    lo = torch.minimum(torch.full_like(ctx_len, minimum), ctx_len)
     span = (ctx_len - lo + 1).float()
     L = ctx_len.clone()
     L[pick] = (lo[pick].float() + torch.rand(int(pick.sum())) * span[pick]).long()
-    L = L.clamp(max=ctx_len, min=1)
+    L = torch.minimum(L.clamp(min=1), ctx_len)
     pos = torch.arange(n_ctx)[None, :]
     return (pos >= (ctx_len - L)[:, None]) & (pos < ctx_len[:, None])
 
