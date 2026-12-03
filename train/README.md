@@ -136,6 +136,35 @@ A null test confirms the metric behaves: with the pooled context zeroed the mode
 scores 0.0042 against 0.0039 chance, while the full model scores 0.0253 in the
 earlier build.
 
+### Library scale
+
+Pooled candidates answer "can the model order 256 plausible next tracks". Spica does
+not preselect any more, so the deployed question is different: among the whole
+catalogue, where does the positive land, and how large a library can the model serve?
+
+```sh
+python -m train.rank_library --run <run> --rows 2000
+```
+
+`hit@k` is the retriever question — can the positive be found at all. `r@1 at K` is
+what a library of `K` tracks would score, derived from the measured full-catalogue
+rank: the positive wins unless one of the `rank-1` tracks above it is drawn among the
+`K-1` decoys. Recordings that appear under several sources are ties, not rivals.
+
+`prep_strict`, val, 2,000 rows, 234,412 recordings:
+
+| | |
+|---|---:|
+| R@1 given 32 candidates | .312 |
+| R@1 given 256 candidates | .106 |
+| R@1 over the whole catalogue | .0000 (0 of 2,000) |
+| median rank of the positive | 15,544 |
+| positive in top 32 / 1k / 10k | 1.3% / 13.1% / 41.4% |
+
+The model orders a shortlist well and retrieves badly. Part of that is the task —
+at library scale the next track is not uniquely determined — and part is the training
+regime: 512 in-batch negatives, never anything like 234k.
+
 ## The Current: in the dataset, poor generalisation, best excluded
 
 **The Current is part of the published dataset** — 799k of 1.06M training rows
