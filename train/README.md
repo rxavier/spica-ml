@@ -27,11 +27,26 @@ tracks and the positive next track, plus `features/tracks.parquet` — the
 catalogue, one row per recording, carrying both AcousticBrainz levels (71
 high-level, 527 lowlevel) and the metadata.
 
-85 of the catalogue's 527 lowlevel dims are undefined on 99% or more of tracks
-(key strength, hpcp crest, silence rate), so they are constant once the NaN fill
-has run and teach nothing. `prepare` drops any column undefined on more than 99%
-of the catalogue and the model is built with the resulting width — 442 for the
-current data. The published catalogue is not narrowed: it keeps all 527.
+The catalogue ships **527** numeric low-level columns; the model is fed **377**.
+`prepare` drops five kinds, and records every dropped column with its reason and
+the statistic that triggered it in `train/lowlevel_dropped.csv`:
+
+| reason | dropped | rule |
+|---|---:|---|
+| undefined | 85 | non-finite on 99% or more of the catalogue (key strength, HPCP crest, silence rate), constant after the NaN fill |
+| constant | 35 | never varies, so its standardised value is 0 for every track |
+| provenance | 3 | bit rate, sample rate, replay gain describe the submitted file, not the music; our own audio shifts them |
+| degenerate | 9 | std < 1e-6, below float32 resolution: standardising amplifies rounding noise |
+| duplicate | 18 | bit-identical: six bpm-histogram single-peak descriptors are written as max/mean/median/min, so 24 columns hold 6 values |
+
+The published catalogue is not narrowed: it keeps all 527. The high-level block
+stays at 71 even though 12 dims are complementary class pairs (`danceable` +
+`not_danceable` = 1): 71 is the published Essentia vector and other consumers
+expect it.
+
+On the library check (AB's stored features vs ours from the same audio), dropping
+those columns leaves the agreement where it was — median |dz| 0.058 in the model's
+standardised space, and the 71 high-level dims still at mean r 0.80.
 
 The dataset carries **no negatives**. Mining them is the trainer's job, so the
 data stays a description of what was played rather than a sampling policy.

@@ -1,0 +1,151 @@
+column,reason,detail,min,max,mean,std
+ll_lowlevel_silence_rate_20dB_max,constant,always 1,1.0,1.0,1.0,0.0
+ll_lowlevel_silence_rate_30dB_max,constant,always 1,1.0,1.0,1.0,0.0
+ll_lowlevel_silence_rate_60dB_min,constant,always 0,0.0,0.0,0.0,0.0
+ll_metadata_audio_properties_analysis_sample_rate,constant,always 44100,44100.0,44100.0,44100.00390625,0.00390625
+ll_metadata_audio_properties_equal_loudness,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_spread_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_spread_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_spread_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_spread_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_spread_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight_dmean,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight_dmean2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight_dvar,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight_dvar2,constant,always 0,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight_var,constant,always 0,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_decrease_dmean,degenerate,std 2.17e-09 below float32 resolution,1.9486043334460135e-10,7.314408634329084e-08,3.384301283659852e-09,2.1734845034870887e-09
+ll_lowlevel_spectral_decrease_dmean2,degenerate,std 3.38e-09 below float32 resolution,2.500381013348374e-10,1.1433994018261728e-07,5.2468469569078025e-09,3.3841622837371688e-09
+ll_lowlevel_spectral_decrease_dvar,degenerate,std 1.44e-16 below float32 resolution,6.637808406894658e-20,1.435045252117309e-14,5.053200370844388e-17,1.4419835954498006e-16
+ll_lowlevel_spectral_decrease_dvar2,degenerate,std 3.28e-16 below float32 resolution,1.0011147880113938e-19,3.611844371221966e-14,1.1671149189697777e-16,3.2783462605367954e-16
+ll_lowlevel_spectral_decrease_max,degenerate,std 6.18e-09 below float32 resolution,-2.602176474297835e-09,6.40823543562874e-07,8.642125903790543e-10,6.176072986363579e-09
+ll_lowlevel_spectral_decrease_mean,degenerate,std 4.33e-09 below float32 resolution,-1.8784902522384073e-07,5.553392767865262e-08,-8.723736399929294e-09,4.332931347050817e-09
+ll_lowlevel_spectral_decrease_median,degenerate,std 3.60e-09 below float32 resolution,-2.51675857043665e-07,6.220852100113916e-08,-6.539759844770288e-09,3.5978140466852437e-09
+ll_lowlevel_spectral_decrease_min,degenerate,std 4.41e-08 below float32 resolution,-1.121375703405647e-06,-2.729695136594046e-09,-6.400293983688243e-08,4.4149867761689165e-08
+ll_lowlevel_spectral_decrease_var,degenerate,std 3.02e-16 below float32 resolution,2.554811428367499e-19,2.2149086560609328e-14,1.0442994429570894e-16,3.017023361419043e-16
+ll_rhythm_bpm_histogram_first_peak_bpm_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_bpm_max,54.0,191.0,122.57032775878906,22.687349319458008
+ll_rhythm_bpm_histogram_first_peak_bpm_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_bpm_max,54.0,191.0,122.57032775878906,22.687349319458008
+ll_rhythm_bpm_histogram_first_peak_bpm_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_bpm_max,54.0,191.0,122.57032775878906,22.687349319458008
+ll_rhythm_bpm_histogram_first_peak_spread_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_spread_max,0.0,0.7798165082931519,0.3418307602405548,0.16095565259456635
+ll_rhythm_bpm_histogram_first_peak_spread_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_spread_max,0.0,0.7798165082931519,0.3418307602405548,0.16095565259456635
+ll_rhythm_bpm_histogram_first_peak_spread_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_spread_max,0.0,0.7798165082931519,0.3418307602405548,0.16095565259456635
+ll_rhythm_bpm_histogram_first_peak_weight_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_weight_max,0.044025156646966934,1.0,0.5255715250968933,0.17262668907642365
+ll_rhythm_bpm_histogram_first_peak_weight_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_weight_max,0.044025156646966934,1.0,0.5255715250968933,0.17262668907642365
+ll_rhythm_bpm_histogram_first_peak_weight_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_first_peak_weight_max,0.044025156646966934,1.0,0.5255715250968933,0.17262668907642365
+ll_rhythm_bpm_histogram_second_peak_bpm_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_bpm_max,0.0,199.0,123.03559875488281,29.493608474731445
+ll_rhythm_bpm_histogram_second_peak_bpm_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_bpm_max,0.0,199.0,123.03559875488281,29.493608474731445
+ll_rhythm_bpm_histogram_second_peak_bpm_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_bpm_max,0.0,199.0,123.03559875488281,29.493608474731445
+ll_rhythm_bpm_histogram_second_peak_spread_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_spread_max,0.0,0.7839195728302002,0.2187025099992752,0.1829860806465149
+ll_rhythm_bpm_histogram_second_peak_spread_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_spread_max,0.0,0.7839195728302002,0.2187025099992752,0.1829860806465149
+ll_rhythm_bpm_histogram_second_peak_spread_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_spread_max,0.0,0.7839195728302002,0.2187025099992752,0.1829860806465149
+ll_rhythm_bpm_histogram_second_peak_weight_mean,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_weight_max,0.0,0.5256410241127014,0.07492365688085556,0.08256632089614868
+ll_rhythm_bpm_histogram_second_peak_weight_median,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_weight_max,0.0,0.5256410241127014,0.07492365688085556,0.08256632089614868
+ll_rhythm_bpm_histogram_second_peak_weight_min,duplicate,bit-identical to ll_rhythm_bpm_histogram_second_peak_weight_max,0.0,0.5256410241127014,0.07492365688085556,0.08256632089614868
+ll_metadata_audio_properties_bit_rate,provenance,"describes the submitted file, not the music",-2.0,5447451.0,173067.375,150662.328125
+ll_metadata_audio_properties_replay_gain,provenance,"describes the submitted file, not the music",-25.69780731201172,16.963624954223633,-10.723759651184082,3.5736212730407715
+ll_metadata_audio_properties_sample_rate,provenance,"describes the submitted file, not the music",22050.0,352800.0,45047.91796875,6720.5029296875
+ll_lowlevel_barkbands_crest_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_barkbands_flatness_db_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_barkbands_kurtosis_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_barkbands_skewness_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_barkbands_spread_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_dissonance_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_erbbands_crest_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_erbbands_flatness_db_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_erbbands_kurtosis_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_erbbands_skewness_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_erbbands_spread_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_hfc_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_integrated,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_loudness_range,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_dmean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_dmean2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_dvar,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_dvar2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_max,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_mean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_median,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_min,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_momentary_var,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_dmean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_dmean2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_dvar,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_dvar2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_max,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_mean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_median,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_min,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_loudness_ebu128_short_term_var,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_melbands_crest_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_melbands_flatness_db_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_melbands_kurtosis_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_melbands_skewness_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_melbands_spread_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_pitch_salience_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_silence_rate_20dB_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_silence_rate_30dB_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_silence_rate_60dB_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_centroid_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_complexity_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_decrease_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_energy_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_energyband_high_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_energyband_low_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_energyband_middle_high_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_energyband_middle_low_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_entropy_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_flux_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_kurtosis_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_rms_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_rolloff_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_skewness_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_spread_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_spectral_strongpeak_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_lowlevel_zerocrossingrate_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_metadata_audio_properties_analysis_equal_loudness,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_metadata_audio_properties_analysis_length,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_metadata_audio_properties_analysis_start_time,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_metadata_audio_properties_number_channels,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_beats_loudness_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_bpm,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_first_peak_weight,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_bpm,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_spread,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_rhythm_bpm_histogram_second_peak_weight,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_chords_strength_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_dmean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_dmean2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_dvar,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_dvar2,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_max,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_mean,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_median,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_min,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_crest_var,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_hpcp_entropy_stdev,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_key_edma_strength,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_key_krumhansl_strength,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
+ll_tonal_key_temperley_strength,undefined,100.0% non-finite,0.0,0.0,0.0,0.0
