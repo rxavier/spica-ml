@@ -1,4 +1,5 @@
 ---
+license: mit
 configs:
   - config_name: default
     data_files:
