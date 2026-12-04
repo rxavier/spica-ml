@@ -27,8 +27,8 @@ def run():
              CASE WHEN t.mbid IS NULL OR t.mbid='' THEN l.mbid ELSE t.mbid END AS mbid
       FROM read_parquet('{config.DATASET / "tracks.parquet"}') t
       LEFT JOIN lookup l
-        ON l.akey = lower(regexp_replace(t.artist, '[^a-z0-9]+', ' ', 'g'))
-       AND l.tkey = lower(regexp_replace(t.title, '[^a-z0-9]+', ' ', 'g'))
+        ON l.akey = regexp_replace(lower(t.artist), '[^a-z0-9]+', ' ', 'g')
+       AND l.tkey = regexp_replace(lower(t.title), '[^a-z0-9]+', ' ', 'g')
     ) TO '{OUT}' (FORMAT PARQUET)
     """)
     print("wrote", OUT, flush=True)

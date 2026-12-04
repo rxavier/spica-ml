@@ -54,8 +54,8 @@ def build():
     con.execute(f"""
     COPY (
       SELECT rec.gid mbid, rec.name title, ac.name artist,
-             lower(regexp_replace(ac.name, '[^a-z0-9]+', ' ', 'g')) akey,
-             lower(regexp_replace(rec.name, '[^a-z0-9]+', ' ', 'g')) tkey
+             regexp_replace(lower(ac.name), '[^a-z0-9]+', ' ', 'g') akey,
+             regexp_replace(lower(rec.name), '[^a-z0-9]+', ' ', 'g') tkey
       FROM rec JOIN ac ON ac.id=rec.artist_credit
       WHERE rec.gid IS NOT NULL AND rec.name IS NOT NULL
     ) TO '{OUT}' (FORMAT PARQUET)
