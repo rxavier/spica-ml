@@ -190,8 +190,8 @@ previous one joined with more data:
   of plays, and essentially all of them before 2020 — so one recording was spread
   over many rows until MBID resolution gave it an identity. Those rows are
   indistinguishable to a ranker (same MBID means the same feature vector), so
-  they are collapsed here: 420,778 play rows become 162,749 recordings. The 211
-  transitions that are back-to-back plays of one recording become self-transitions
+  they are collapsed here: 492,888 play rows become 234,412 recordings.
+  Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
   `genres`), 71 `hl_*` high-level dims, 527 `ll_*` lowlevel dims
@@ -219,15 +219,16 @@ previous one joined with more data:
 - No negatives are materialised: mining them is the trainer's job
 - Context is truncated at the first track missing from the catalogue; a track
   lacking artist or title drops the row
-- `pos_year` and the entries of `ctx_year` are **nullable**: about 6.5% of tracks
-  have no earliest-official MusicBrainz year. A missing year no longer breaks the
-  sequence — it is a metadata gap, not evidence about adjacency
+- `pos_year` and the entries of `ctx_year` are 0 only when neither the earliest
+  official MusicBrainz year nor a source-reported release year exists; that does
+  not happen in this build. A missing year never breaks the sequence — it is a
+  metadata gap, not evidence about adjacency
 
 | split | rows |
 |---|---:|
-| train | 384,559 |
-| val | 109,799 |
-| test | 55,057 |
+| train | 385,975 |
+| val | 109,596 |
+| test | 53,844 |
 
 ## Rebuild
 

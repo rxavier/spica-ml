@@ -41,10 +41,12 @@ python -m train.data.prepare --data-dir dataset/data/output --prep-dir $SPICA_PR
 python -m train.data.splits  --prep $SPICA_PREP
 ```
 
-Years are fed as two values — the standardised year and a "known" flag — because
-about 6.5% of rows have no MusicBrainz year and a placeholder 0 would otherwise
-arrive at roughly -140 sigma. `--unknown-year flag` (default) keeps those rows;
-`--unknown-year drop` removes them instead.
+Years are fed as two values — the standardised year and a "known" flag — because a
+row can have no MusicBrainz year, and a placeholder 0 would otherwise arrive at
+roughly -140 sigma. The current build fills every year (MB earliest-official, else
+the source-reported release year), but the flag stays: imported libraries will have
+gaps. `--unknown-year flag` (default) keeps those rows; `--unknown-year drop`
+removes them instead.
 
 `prepare` decodes the parquet into memmapped arrays — context and positive, the
 catalogue pool, artist/genre vocabularies — in about 10 seconds for the full

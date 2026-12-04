@@ -27,20 +27,20 @@ below.
 
 - `context/train.parquet`, `context/val.parquet`, `context/test.parquet` — the
   context groups, split 70/20/10
-- `features/tracks.parquet` — the catalogue: 162,749 recordings, each with
+- `features/tracks.parquet` — the catalogue: 234,412 recordings, each with
   AcousticBrainz features at both levels (71 high-level, 527 lowlevel)
 
 ## Counts
 
 | | rows |
 |---|---:|
-| train | 384,559 |
-| validation | 109,799 |
-| test | 55,057 |
+| train | 385,975 |
+| validation | 109,596 |
+| test | 53,844 |
 | catalogue (`features/tracks.parquet`) | 234,412 |
 
-By source, in the training rows: KEXP 282,415 · BBC 6 Music 30,623 · WXYC
-25,956 · ABC Triple J 21,355 · Deezer 10,343 · Radio 1 9,023 · Radio 2 4,844.
+By source, in the training rows: KEXP 283,294 · BBC 6 Music 30,453 · WXYC
+25,980 · ABC Triple J 21,712 · Deezer 10,702 · Radio 1 8,989 · Radio 2 4,845.
 
 ## Columns
 
@@ -55,7 +55,7 @@ pos_artist, pos_title, pos_year, pos_genres
 - `ctx` — list of up to 6 × 71 floats, oldest first
 - `pos` — 71 floats
 - `ctx_ids`, `ctx_len`, and the metadata lists match `ctx`
-- `source` — `kexp` or `deezer`
+- `source` — `kexp`, `deezer`, `bbc6`, `bbc1`, `bbc2`, `wxyc`, `abc`
 - `ctx_ids` entries and `pos_id` are catalogue ids: `<source>:<mbid>`
 
 The catalogue has one row per recording. Besides the same metadata fields
@@ -64,20 +64,22 @@ carries **71 `hl_*` high-level dims** (18 Essentia classifiers) and **527
 `ll_*` lowlevel dims** (the numeric descriptors from the same AcousticBrainz
 extraction). Both levels join to the context rows by id.
 
-Every context and positive track has a non-empty artist and title and all 71
-high-level dims. `pos_year` and the entries of `ctx_year` are **nullable**: about
-6.5% of tracks have no earliest-official MusicBrainz release year, and the
-sequence is not broken for it. Genres are optional and may be an empty list.
-There is no album field on the context rows.
+Every context and positive track has a non-empty artist and title, all 71
+high-level dims, and a year: the earliest official MusicBrainz release year, or
+the year the source reported for the release. `pos_year` and `ctx_year` are 0
+only if both are missing, which does not happen in this build. Genres are
+optional and may be an empty list. There is no album field on the context rows.
 
 **No negatives are materialised.** Mining them is the trainer's job; see below.
 
 ## How it was assembled
 
 1. **Sequences.** KEXP play-by-play from its public API, Deezer editorial
-   playlists, and BBC 6 Music programme tracklists (the ordered `segments.json`
-   timeline, keeping only consecutive music segments within 120 s of each other). Consecutive plays are kept only within a session — a gap of more
-   than 15 minutes starts a new sequence.
+   playlists, BBC Radio 1 / 6 Music / Radio 2 programme tracklists (the ordered
+   `segments.json` timeline, keeping only consecutive music segments within
+   120 s of each other), WXYC playlists and ABC Triple J plays. Consecutive plays
+   are kept only within a session — a gap of more than 15 minutes starts a new
+   sequence.
 2. **Identity.** Each source track is resolved to a MusicBrainz recording:
    existing MBID first, then release-group plus title, then exact normalised
    artist and title.
@@ -95,9 +97,9 @@ There is no album field on the context rows.
    quarter of its plays (almost none before 2020), so plays were keyed by their
    own id and only resolved to a recording afterwards — one recording can end up
    spread over hundreds of rows. Those rows have identical features and cannot be
-   told apart, so the catalogue keeps one row per recording: 420,778 play rows
-   become 162,749 recordings. Transitions name recordings too, and the few
-   back-to-back repeats of one recording are kept as self-transitions.
+   told apart, so the catalogue keeps one row per recording: 492,888 play rows
+   become 234,412 recordings. Transitions name recordings too, and back-to-back
+   repeats of one recording are kept as self-transitions.
 7. **Context.** One row per position: up to six preceding tracks and the positive
    next track. The context stops at the first track missing from the catalogue.
 8. **Split.** `crc32("<source>|<sequence>") % 10` over whole sequences: `< 7`
