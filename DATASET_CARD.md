@@ -27,20 +27,21 @@ below.
 
 - `context/train.parquet`, `context/val.parquet`, `context/test.parquet` — the
   context groups, split 70/20/10
-- `features/tracks.parquet` — the catalogue: 234,412 recordings, each with
+- `features/tracks.parquet` — the catalogue: 403,219 recordings, each with
   AcousticBrainz features at both levels (71 high-level, 527 lowlevel)
 
 ## Counts
 
 | | rows |
 |---|---:|
-| train | 385,975 |
-| validation | 109,596 |
-| test | 53,844 |
-| catalogue (`features/tracks.parquet`) | 234,412 |
+| train | 599,485 |
+| validation | 169,670 |
+| test | 84,043 |
+| catalogue (`features/tracks.parquet`) | 403,219 |
 
-By source, in the training rows: KEXP 283,294 · BBC 6 Music 30,453 · WXYC
-25,980 · ABC Triple J 21,712 · Deezer 10,702 · Radio 1 8,989 · Radio 2 4,845.
+By source, in the training rows: KEXP 312,760 · WXYC 75,405 · ABC Triple J
+50,254 · NTS 50,251 · BBC 6 Music 46,572 · Radio 1 32,801 · Radio 2 20,339 ·
+Deezer 11,103.
 
 ## Columns
 
@@ -55,7 +56,7 @@ pos_artist, pos_title, pos_year, pos_genres
 - `ctx` — list of up to 6 × 71 floats, oldest first
 - `pos` — 71 floats
 - `ctx_ids`, `ctx_len`, and the metadata lists match `ctx`
-- `source` — `kexp`, `deezer`, `bbc6`, `bbc1`, `bbc2`, `wxyc`, `abc`
+- `source` — `kexp`, `deezer`, `bbc6`, `bbc1`, `bbc2`, `wxyc`, `abc`, `nts`
 - `ctx_ids` entries and `pos_id` are catalogue ids: `<source>:<mbid>`
 
 The catalogue has one row per recording. Besides the same metadata fields
@@ -77,9 +78,10 @@ optional and may be an empty list. There is no album field on the context rows.
 1. **Sequences.** KEXP play-by-play from its public API, Deezer editorial
    playlists, BBC Radio 1 / 6 Music / Radio 2 programme tracklists (the ordered
    `segments.json` timeline, keeping only consecutive music segments within
-   120 s of each other), WXYC playlists and ABC Triple J plays. Consecutive plays
-   are kept only within a session — a gap of more than 15 minutes starts a new
-   sequence.
+   120 s of each other), WXYC playlists, ABC Triple J plays, and NTS shows
+   (1,833 shows, 76,048 episodes, tracklists with the offset into the mix).
+   Consecutive plays are kept only within a session — a gap of more than
+   15 minutes starts a new sequence.
 2. **Identity.** Each source track is resolved to a MusicBrainz recording:
    existing MBID first, then release-group plus title, then exact normalised
    artist and title.
@@ -97,8 +99,8 @@ optional and may be an empty list. There is no album field on the context rows.
    quarter of its plays (almost none before 2020), so plays were keyed by their
    own id and only resolved to a recording afterwards — one recording can end up
    spread over hundreds of rows. Those rows have identical features and cannot be
-   told apart, so the catalogue keeps one row per recording: 492,888 play rows
-   become 234,412 recordings. Transitions name recordings too, and back-to-back
+   told apart, so the catalogue keeps one row per recording: 706,878 play rows
+   become 403,219 recordings. Transitions name recordings too, and back-to-back
    repeats of one recording are kept as self-transitions.
 7. **Context.** One row per position: up to six preceding tracks and the positive
    next track. The context stops at the first track missing from the catalogue.

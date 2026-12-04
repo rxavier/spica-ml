@@ -157,6 +157,19 @@ previous one joined with more data:
 - Titles are dedecorated: `Song [Ft. Someone]` keeps its recording identity
   (version markers like `(Live)` are left alone)
 
+### `source/nts/plays.parquet`
+
+- Producer: `sources.nts fetch` then `sources.nts build`
+- Input: NTS's unofficial v2 API. Show aliases come from the sitemaps (the shows
+  listing stops at offset 1,008); episodes are paginated per show, and each
+  episode has a tracklist whose entries carry the seconds offset into the mix
+- Output: 1,497,395 plays over 76,048 episodes from 1,833 shows
+- Ordered by the tracklist. Older episodes carry no offsets: their consecutive
+  tracks get gap 0, because the order is still a real sequence, while timed
+  entries get the true gap
+- 20.4% of entries carry an ISRC, which `resolve_mbids` uses ahead of the
+  title/artist join
+
 ### `output/transitions.parquet`
 
 - Producer: `dataset.build_dataset`
@@ -183,14 +196,15 @@ previous one joined with more data:
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions, AB high-level and AB lowlevel
-- Output: **234,412 recordings** (KEXP 149,769 · WXYC 31,862 · 6 Music 23,468 ·
-  Radio 1 5,650 · Radio 2 3,781 · Deezer 12,980 · ABC 6,902), 606 columns
+- Output: **403,219 recordings** (KEXP 161,074 · NTS 76,474 · WXYC 73,379 ·
+  6 Music 33,784 · Radio 1 18,884 · Deezer 13,636 · ABC 13,076 · Radio 2
+  12,912), 606 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
   over many rows until MBID resolution gave it an identity. Those rows are
   indistinguishable to a ranker (same MBID means the same feature vector), so
-  they are collapsed here: 492,888 play rows become 234,412 recordings.
+  they are collapsed here: 706,878 play rows become 403,219 recordings.
   Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
@@ -204,7 +218,7 @@ previous one joined with more data:
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 5,376,442 assembled transitions become **549,415**
+  are dropped, so 7,454,667 assembled transitions become **853,198**
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -226,9 +240,9 @@ previous one joined with more data:
 
 | split | rows |
 |---|---:|
-| train | 385,975 |
-| val | 109,596 |
-| test | 53,844 |
+| train | 599,485 |
+| val | 169,670 |
+| test | 84,043 |
 
 ## Rebuild
 
