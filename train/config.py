@@ -68,6 +68,10 @@ LOWLEVEL_MIN_FINITE = 0.01
 # features come from crowd submissions in arbitrary formats, so these encode the
 # submitter's rip and shift against our own audio; they are dropped from the model
 # input (measured: zeroing them leaves validation R@1 unchanged).
+# Columns whose standard deviation is below float32 resolution: standardising them
+# amplifies rounding noise rather than signal.
+LOWLEVEL_MIN_STD = 1e-6
+
 LOWLEVEL_PROVENANCE = (
     "ll_metadata_audio_properties_bit_rate",
     "ll_metadata_audio_properties_sample_rate",

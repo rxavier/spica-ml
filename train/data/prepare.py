@@ -19,6 +19,7 @@ one row group (~1 GB); the writers are memmapped.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import time
 from collections import Counter
@@ -272,12 +273,37 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     dropped += [n for n, d in zip(kept, dead) if d]
     kept = [n for n, d in zip(kept, dead) if not d]
 
+    # Degenerate: variation below float32 resolution, so standardising it turns
+    # rounding noise into a full-range input. The spectral_decrease derivatives
+    # are the case (mean ~1e-9, std ~1e-16).
+    degenerate = out.std(axis=0) < config.LOWLEVEL_MIN_STD
+    out = out[:, ~degenerate]
+    dropped += [n for n, d in zip(kept, degenerate) if d]
+    kept = [n for n, d in zip(kept, degenerate) if not d]
+
+    # Bit-identical columns. The extractor writes the same value four times for
+    # single-peak descriptors (bpm_histogram_*_peak_*_max/mean/median/min), which
+    # is 18 columns holding 6 values. Keeping the first of each group is exact.
+    seen, duplicate = {}, np.zeros(len(kept), dtype=bool)
+    for k in range(out.shape[1]):
+        digest = hashlib.blake2b(out[:, k].tobytes(), digest_size=8).hexdigest()
+        if digest in seen:
+            duplicate[k] = True
+        else:
+            seen[digest] = k
+    out = out[:, ~duplicate]
+    dropped += [n for n, d in zip(kept, duplicate) if d]
+    kept = [n for n, d in zip(kept, duplicate) if not d]
+
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
     meta["lowlevel"] = {"columns": kept, "dropped": dropped,
                         "non_finite": int(undefined.sum()),
-                        "constant_or_provenance": int(dead.sum())}
+                        "constant_or_provenance": int(dead.sum()),
+                        "degenerate": int(degenerate.sum()),
+                        "duplicate": int(duplicate.sum())}
     print(f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
-          f"{len(dropped)} dropped ({int(dead.sum())} constant or file-provenance), "
+          f"{len(dropped)} dropped ({int(dead.sum())} constant/provenance, "
+          f"{int(degenerate.sum())} degenerate, {int(duplicate.sum())} duplicate), "
           f"{int(undefined.sum()):,} non-finite values filled", flush=True)
 
 
