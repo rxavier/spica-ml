@@ -64,6 +64,16 @@ GENRE_DIM = N_GENRES + 2
 LOWLEVEL_DIM = 527
 LOWLEVEL_MIN_FINITE = 0.01
 
+# Columns describing the encoded file rather than the music. AcousticBrainz
+# features come from crowd submissions in arbitrary formats, so these encode the
+# submitter's rip and shift against our own audio; they are dropped from the model
+# input (measured: zeroing them leaves validation R@1 unchanged).
+LOWLEVEL_PROVENANCE = (
+    "ll_metadata_audio_properties_bit_rate",
+    "ll_metadata_audio_properties_sample_rate",
+    "ll_metadata_audio_properties_replay_gain",
+)
+
 # Bumped when the meaning of the 71 dims or the genre layout changes, so a model
 # artifact can refuse inputs it was not trained on.
 SCHEMA_VERSION = "ab71-v1"

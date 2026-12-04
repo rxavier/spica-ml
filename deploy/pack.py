@@ -63,7 +63,7 @@ def main() -> None:
             "year_dim": a.get("year_dim", 16),
             "low_dim": low_dim,
         },
-        "highlevel_names": meta["ab_names"],
+        "highlevel_columns": meta["ab_names"],
         "lowlevel_columns": meta["lowlevel"]["columns"],
         "lowlevel_mean": meta["lowlevel_mean"],
         "lowlevel_std": meta["lowlevel_std"],
@@ -71,7 +71,7 @@ def main() -> None:
         "year_std": meta["year_std"],
         "feature_contract": {
             "highlevel": "71 Essentia high-level classifier probabilities, in "
-                         "highlevel_names order",
+                         "highlevel_columns order",
             "lowlevel": f"{low_dim} Essentia numeric low-level descriptors, raw "
                         "units, in lowlevel_columns order; standardised here",
             "year": "earliest MusicBrainz official release year, 0 when unknown",

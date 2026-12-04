@@ -255,11 +255,29 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     kept = [n for n, k in zip(names, keep) if k]
     dropped = [n for n, k in zip(names, keep) if not k]
 
+    # Two more kinds of column that cannot teach anything about the music:
+    #
+    # constant   never varies across the catalogue, so its standardised value is
+    #            the same 0 for every track; the std floor would only amplify
+    #            rounding noise, and the model learns nothing from it.
+    # provenance describes how the file was encoded (bitrate, sample rate, replay
+    #            gain). AcousticBrainz features come from crowd submissions in
+    #            arbitrary formats, so these encode the submitter's rip and shift
+    #            systematically against our own audio. Measured: zeroing them
+    #            leaves validation R@1 unchanged to four decimals.
+    constant = out.min(axis=0) == out.max(axis=0)
+    provenance = np.array([n in config.LOWLEVEL_PROVENANCE for n in kept])
+    dead = constant | provenance
+    out = out[:, ~dead]
+    dropped += [n for n, d in zip(kept, dead) if d]
+    kept = [n for n, d in zip(kept, dead) if not d]
+
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
     meta["lowlevel"] = {"columns": kept, "dropped": dropped,
-                        "non_finite": int(undefined.sum())}
+                        "non_finite": int(undefined.sum()),
+                        "constant_or_provenance": int(dead.sum())}
     print(f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
-          f"{len(dropped)} undefined on >{100 * (1 - config.LOWLEVEL_MIN_FINITE):.0f}% of them, "
+          f"{len(dropped)} dropped ({int(dead.sum())} constant or file-provenance), "
           f"{int(undefined.sum()):,} non-finite values filled", flush=True)
 
 

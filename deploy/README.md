@@ -33,7 +33,7 @@ only what this model uses.
 
 | key | shape | notes |
 |---|---|---|
-| `highlevel` | 71 floats | Essentia high-level classifier probabilities, order in `config.json:highlevel_names` |
+| `highlevel` | 71 floats | Essentia high-level classifier probabilities, order in `config.json:highlevel_columns` |
 | `lowlevel` | 442 floats | Essentia numeric low-level descriptors, raw units, order in `lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
 | `year` | int | earliest MusicBrainz official release year; `0` = unknown, encoded as `[z, known]` |
 
