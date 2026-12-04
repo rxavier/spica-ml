@@ -12,7 +12,7 @@ tags:
 
 Ranks candidate tracks as the continuation of what has been playing. Given up to six
 recent tracks, it scores every candidate and the highest score is the pick. Trained
-on 5.37M observed transitions from seven radio and playlist sources.
+on 7.45M observed transitions from eight radio, playlist and DJ-show sources.
 
 This is a ranking model, not a generative one: it produces one score per candidate.
 
@@ -72,30 +72,39 @@ the training repo with `python -m deploy.export_onnx --packed <dir> --out <dir>`
 
 ## Evaluation
 
-Pooled 256-candidate evaluation on a held-out, source-split validation set (109,596
-rows); chance is 1/256 = .0039.
+Pooled 256-candidate evaluation on a held-out, source-split validation set
+(169,670 rows); chance is 1/256 = .0039.
 
 | | R@1 |
 |---|---:|
 | random | .0039 |
 | Essentia cosine to the context | ~.01 |
-| **this model** | **.0806** |
+| **this model** | **.0823** |
+| macro average over sources | .0670 |
 
-The pooled number is flattered by a few rows whose answer is another track by the
-artist that just played (6.9% of rows, R@1 .309 there). On the 93% where the next
-track is a different artist the model scores **.0637** — the honest figure, and the
-one that matters in production, which never repeats an artist.
-
-Against the whole catalogue (234,412 recordings, production filters applied):
+Per source, in validation rows:
 
 ```
-model       hit@32  0.86%   hit@1k 11.4%   median rank 17.5k
-cosine      hit@32  0.05%   hit@1k  2.0%   median rank 77k
+kexp .1021   deezer .0802   bbc1 .0934   bbc6 .0334
+nts  .1137   wxyc   .0480   abc  .0415   bbc2 .0235
 ```
 
-Scored against every continuation the corpus observed for an anchor (median 12 per
-anchor) rather than only the one that happened: `hit@1 2.05%`, `hit@32 13.1%`, versus
-cosine `hit@1 1.0%`, `hit@32 1.75%`.
+The pooled number is flattered by rows whose answer is another track by the artist
+that just played: 7.1% of rows, R@1 .3403 there. On the 93% where the next track is a
+different artist the model scores **.0626** — the honest figure, and the one that
+matters in production, which never repeats an artist.
+
+Against the whole catalogue (403,219 recordings, production filters applied, 2,000
+rows), `hit@1k` is **13.7%** and `hit@32` **1.4%**, with a median rank of 25,110 —
+ranks are larger than on the earlier 234k catalogue simply because it is larger;
+`p_better` (the chance the positive outscores a random catalogue track) is .839.
+
+Ranked against every continuation the corpus observed for an anchor (median 12 per
+anchor): `hit@1 2.75%`, `hit@10 9.0%`, `hit@32 15.5%`; a plain Essentia cosine
+scores 1.4%, 2.0% and 1.9% on the same sets, so the model roughly doubles it at rank
+1 and is ~8x at hit@32. This metric is sensitive to the corpus — the answer sets and
+the candidate pool both move with it — so compare it within one build, never across
+builds.
 
 ## What was tried
 
@@ -133,8 +142,9 @@ All on the same corpus, selected on validation R@1:
 
 ## Training data
 
-5,370,615 transitions / 2,851,037 recordings from KEXP, Deezer playlists, BBC 6
-Music / Radio 1 / Radio 2, WXYC and ABC Triple J. In-batch negatives (512 per step)
+7,454,667 transitions / 403,219 recordings with features from KEXP, Deezer
+playlists, BBC 6 Music / Radio 1 / Radio 2, WXYC, ABC Triple J and NTS (1,833
+shows, 76,048 episodes). In-batch negatives (512 per step)
 with false-negative guards: own positive, duplicates, recorded successors within 6
 plays, and candidates at Essentia cosine > 0.90 to the context.
 

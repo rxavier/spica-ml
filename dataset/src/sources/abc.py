@@ -114,19 +114,19 @@ def fetch(start: str, end: str):
 def build() -> None:
     conn = abc_store.connect()
     rows = []
-    compacted = conn.execute("select count(*) from plays").fetchone()[0]
-    if compacted:
-        for (airdate, position, offset, artist, title, duration, year) in conn.execute(
-                "select airdate, position, offset, artist, title, duration, release_year "
-                "from plays order by airdate, position"):
-            rows.append({"station": "abc", "airdate": airdate, "pid": airdate,
-                         "programme": None, "position": position, "offset": offset,
-                         "duration": duration, "gap_next": None, "artist": artist,
-                         "title": title, "artist_mbid": None, "release_year": year})
-        conn.close()
-        _write(rows)
-        return
-    for (airdate, body) in conn.execute("select airdate, body from days"):
+    # Compacted days live in `plays`; days fetched since the last compact still
+    # carry their bodies. Merge both, or a rebuild would silently drop whichever
+    # one the short-circuit picked.
+    seen = set()
+    for (airdate, position, offset, artist, title, duration, year) in conn.execute(
+            "select airdate, position, offset, artist, title, duration, release_year "
+            "from plays order by airdate, position"):
+        seen.add((airdate, int(position)))
+        rows.append({"station": "abc", "airdate": airdate, "pid": airdate,
+                     "programme": None, "position": position, "offset": offset,
+                     "duration": duration, "gap_next": None, "artist": artist,
+                     "title": title, "artist_mbid": None, "release_year": year})
+    for (airdate, body) in conn.execute("select airdate, body from days where body != ''"):
         try:
             items = json.loads(body)
         except json.JSONDecodeError:
@@ -151,6 +151,8 @@ def build() -> None:
                 "year": int(year) if str(year or "").isdigit() else None,
             })
         for i, p in enumerate(parsed):
+            if (airdate, i) in seen:
+                continue
             gap = None
             if i + 1 < len(parsed) and p["duration"]:
                 gap = parsed[i + 1]["offset"] - (p["offset"] + p["duration"])
@@ -168,7 +170,7 @@ def _write(rows: list[dict]) -> None:
     if not rows:
         print("no days cached yet")
         return
-    df = pl.DataFrame(rows).sort(["airdate", "position"])
+    df = pl.DataFrame(rows, infer_schema_length=None).sort(["airdate", "position"])
     # gaps are derived here so both paths (raw and compacted) agree
     df = df.with_columns(
         (pl.col("offset").shift(-1).over("airdate") - (pl.col("offset") + pl.col("duration")))

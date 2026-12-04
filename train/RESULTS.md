@@ -1,6 +1,29 @@
 # Run leaderboard
 
-## Current corpus: `runs_v8`, December 2026
+## Expanded corpus: `runs_v9`, December 2026
+
+`prep_v9`: **403,219 recordings**, 599,485 train / 169,670 val / 84,043 test, eight
+sources. Two things happened since `runs_v8`: the MusicBrainz resolution keys were
+fixed (a regex normalised before lowercasing, so uppercase letters became spaces and
+1.8M track rows never resolved), and ABC, WXYC and NTS were completed. Same
+architecture and flags as `strict-final`.
+
+| run | corpus | val R@1 | macro |
+|---|---|---:|---:|
+| **v9** | expanded (403k recordings, 853k rows) | **.0823** | **.0670** |
+| strict-final | old corpus (234k), scored on the new val | .0752 | .0576 |
+
+Paired over the same 169,670 rows: **+0.0072, z = +12.1**. Every source improves,
+with the added ones gaining most: ABC .0280→.0415, Radio 1 .0652→.0934,
+NTS .0997→.1137, WXYC .0406→.0480, KEXP .0981→.1021.
+
+Validation, per source: kexp .1021 · nts .1137 · bbc1 .0934 · deezer .0802 ·
+wxyc .0480 · abc .0415 · bbc6 .0334 · bbc2 .0235. Different-artist rows only
+(92.9% of rows): **.0626**, against .0567 for `strict-final` on the same rows.
+Library scale: `hit@1k` **13.7%**, `hit@32` **1.4%**, `p_better` .839 over the
+403,219-recording catalogue.
+
+## Previous corpus: `runs_v8`, December 2026
 
 `prep_strict` (no holes): 234,412 recordings, **385,975 train** / 109,596 val /
 53,844 test rows, seven sources. Every run below is `d_model 256`, 2-layer context
