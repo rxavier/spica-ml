@@ -9,7 +9,8 @@ touched only for the published model. Pooled 256 candidates, chance .0039.
 
 | run | what changed | val R@1 | macro R@1 |
 |---|---|---:|---:|
-| **strict** | — (the published model) | **.0806** | **.0475** |
+| **strict** | — (442 low-level dims) | **.0806** | **.0475** |
+| **strict-final** | clean feature set, 377 dims (published) | .0794 | .0471 |
 | strict-chop-cos | + `--ctx-chop 0.5 --min-neg-cos 0.85` | .0815 | .0469 |
 | strict-chop | + `--ctx-chop 0.5` | .0812 | .0469 |
 | min-ctx-2 | drops single-track contexts | .0758 | .0414 |
@@ -19,6 +20,11 @@ touched only for the published model. Pooled 256 candidates, chance .0039.
 | src-kd | `--sources kexp deezer` (holes prep) | .0857 | .0445 |
 | no-lowlevel | drops the 442 lowlevel dims | .0565 | .0374 |
 | no-year | drops the year input | .0505 | .0294 |
+
+`strict-final` drops the 150 low-level columns that are undefined, constant,
+file-provenance, degenerate or bit-identical (`train/lowlevel_dropped.csv`); against
+`strict` the difference is .0794 vs .0806, paired z = -1.65 — not significant, and
+the columns carry no information, so the published model uses the clean 377.
 
 Read the clean-prep runs first. `ctx-chop` and `cos85` are **noise** there — paired
 per-row tests give +0.0006 (z=0.90) and +0.0004 (z=1.00), not the +7–13% they showed

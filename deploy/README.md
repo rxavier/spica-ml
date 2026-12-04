@@ -26,7 +26,7 @@ candidate   -> cross-attention over the context tokens
 score       = MLP([candidate, summary, candidate * summary])
 ```
 
-1.85M parameters. No optional branches: the checkpoint, the code and the config carry
+1.84M parameters. No optional branches: the checkpoint, the code and the config carry
 only what this model uses.
 
 ## Inputs
@@ -34,7 +34,7 @@ only what this model uses.
 | key | shape | notes |
 |---|---|---|
 | `highlevel` | 71 floats | Essentia high-level classifier probabilities, order in `config.json:highlevel_columns` |
-| `lowlevel` | 442 floats | Essentia numeric low-level descriptors, raw units, order in `lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
+| `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
 | `year` | int | earliest MusicBrainz official release year; `0` = unknown, encoded as `[z, known]` |
 
 ## Usage
@@ -98,6 +98,7 @@ All on the same corpus, selected on validation R@1:
 | same-artist negatives | kills the artist-repeat top-1 (59% → 5%) but costs 30% of different-artist accuracy: Essentia features fingerprint artists, so penalising repeats penalises similarity |
 | candidate−anchor deltas | −3%, paired z = −3.3 |
 | artist id / genre features | neutral at 256 candidates |
+| drop 150 dead/duplicate/provenance low-level columns | neutral: .0794 vs .0806, paired z = -1.65 |
 | cosine preselection of candidates | recalls the true next track 0.30% of the time; worse than ranking the library |
 
 ## Known limitations
