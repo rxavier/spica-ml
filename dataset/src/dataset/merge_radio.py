@@ -25,9 +25,9 @@ from common import genres_for, k
 
 OUT = config.DATASET
 GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120),
-       "wxyc": (0, 480), "abc": (-2, 120)}
+       "wxyc": (0, 480), "abc": (-2, 120), "nts": (-120, 300)}
 PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet",
-         config.ABC_DIR / "plays.parquet"]
+         config.ABC_DIR / "plays.parquet", config.DATA / "nts" / "plays.parquet"]
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
@@ -74,7 +74,8 @@ def run() -> None:
                         "id": key, "source": station, "artist": r["artist"],
                         "title": r["title"], "album": None,
                         "year": r.get("release_year"),
-                        "mbid": None, "isrc": None, "genres": gs, "genre_source": how,
+                        "mbid": None, "isrc": r.get("isrc"), "genres": gs,
+                        "genre_source": how,
                     }
             for i in range(1, len(chunk)):
                 a, b = chunk[i - 1], chunk[i]

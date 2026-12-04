@@ -11,7 +11,7 @@ OUT = config.DATASET / "tracks_resolved.parquet"
 
 def run():
     con = duckdb.connect()
-    con.execute("SET memory_limit='3GB'")
+    con.execute("SET memory_limit='5GB'")
     con.execute("SET threads=2")
     con.execute(f"SET temp_directory='{config.MB_DIR / 'tmp'}'")
     con.execute(f"""
@@ -24,8 +24,11 @@ def run():
     con.execute(f"""
     COPY (
       SELECT t.* EXCLUDE (mbid),
-             CASE WHEN t.mbid IS NULL OR t.mbid='' THEN l.mbid ELSE t.mbid END AS mbid
+             CASE WHEN t.mbid IS NOT NULL AND t.mbid <> '' THEN t.mbid
+                  WHEN i.mbid IS NOT NULL THEN i.mbid
+                  ELSE l.mbid END AS mbid
       FROM read_parquet('{config.DATASET / "tracks.parquet"}') t
+      LEFT JOIN isrc_lookup i ON i.isrc = upper(t.isrc)
       LEFT JOIN lookup l
         ON l.akey = regexp_replace(lower(t.artist), '[^a-z0-9]+', ' ', 'g')
        AND l.tkey = regexp_replace(lower(t.title), '[^a-z0-9]+', ' ', 'g')
