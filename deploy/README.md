@@ -54,6 +54,22 @@ best = candidates[int(scores.argmax())]
 The candidate embedding is context-free, so a library can be encoded once and only
 the head re-run per query — a 256×256 projection and one matmul over the catalogue.
 
+## ONNX
+
+`onnx/ranker.onnx` is the same weights in one self-contained file (7.4 MB, opset 17,
+dynamic batch and candidate axes, context length fixed at 6). `onnx_runner.py` needs
+only numpy and onnxruntime:
+
+```python
+from onnx_runner import SpicaOnnx
+
+ranker = SpicaOnnx.from_pretrained("rxavier/spica-ranker")
+scores = ranker.score(context, candidates)
+```
+
+Parity with the PyTorch module: max abs error 3e-6. The export is reproducible from
+the training repo with `python -m deploy.export_onnx --packed <dir> --out <dir>`.
+
 ## Evaluation
 
 Pooled 256-candidate evaluation on a held-out, source-split validation set (109,596
