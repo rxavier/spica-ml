@@ -168,19 +168,19 @@ what a library of `K` tracks would score, derived from the measured full-catalog
 rank: the positive wins unless one of the `rank-1` tracks above it is drawn among the
 `K-1` decoys. Recordings that appear under several sources are ties, not rivals.
 
-`prep_strict`, val, 2,000 rows, 234,412 recordings:
+`prep_v9`, val, 2,000 rows, 403,219 recordings (the `v9` release):
 
 | | |
 |---|---:|
-| R@1 given 32 candidates | .312 |
-| R@1 given 256 candidates | .106 |
+| R@1 given 32 candidates | .350 |
+| R@1 given 256 candidates | .148 |
 | R@1 over the whole catalogue | .0000 (0 of 2,000) |
-| median rank of the positive | 15,544 |
-| positive in top 32 / 1k / 10k | 1.3% / 13.1% / 41.4% |
+| median rank of the positive | 25,110 |
+| positive in top 10 / 100 / 1k / 10k | 1.2% / 3.4% / 13.7% / 37.0% |
 
 The model orders a shortlist well and retrieves badly. Part of that is the task —
 at library scale the next track is not uniquely determined — and part is the training
-regime: 512 in-batch negatives, never anything like 234k.
+regime: 512 in-batch negatives, never anything like 400k.
 
 ## The Current: in the dataset, poor generalisation, best excluded
 

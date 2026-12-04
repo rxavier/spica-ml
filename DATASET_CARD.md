@@ -130,4 +130,5 @@ last track, avoids that.
 ## Licence
 
 MIT for this dataset. The features derive from AcousticBrainz (CC0 data) and
-MusicBrainz (CC0); the source playlists remain the property of their stations.
+MusicBrainz (CC0); the source playlists and tracklists remain the property of their
+stations, including NTS, and are included here as sequence metadata, not as audio.

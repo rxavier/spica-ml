@@ -19,7 +19,7 @@ This is a ranking model, not a generative one: it produces one score per candida
 ## Architecture
 
 ```
-track       -> Essentia high-level 71 + low-level 442 + year -> 256-d vector
+track       -> Essentia high-level 71 + low-level 377 + year -> 256-d vector
                (shared encoder, no context: the catalogue is encoded once)
 recent 6    -> + positional embeddings -> 2-layer transformer -> mean summary
 candidate   -> cross-attention over the context tokens
