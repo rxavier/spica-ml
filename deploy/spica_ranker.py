@@ -31,12 +31,11 @@ import torch
 from safetensors.torch import load_file
 from torch import nn
 
-N_CTX = 6
-HIGH_DIM = 71
-
 
 @dataclass(frozen=True)
 class ModelConfig:
+    """Every shape the constructor needs, from config.json's model block."""
+
     d_model: int = 256
     hidden: int = 256
     ff: int = 512
@@ -44,7 +43,9 @@ class ModelConfig:
     nhead: int = 4
     dropout: float = 0.1
     year_dim: int = 16
+    high_dim: int = 71
     low_dim: int = 442
+    n_ctx: int = 6
 
 
 class TrackEncoder(nn.Module):
@@ -53,7 +54,7 @@ class TrackEncoder(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.highlevel_net = nn.Sequential(
-            nn.Linear(HIGH_DIM, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
+            nn.Linear(cfg.high_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
             nn.Linear(cfg.hidden, cfg.hidden), nn.GELU(), nn.LayerNorm(cfg.hidden),
         )
         self.lowlevel_net = nn.Sequential(
@@ -78,12 +79,12 @@ class TrackEncoder(nn.Module):
 class Ranker(nn.Module):
     """Shared track encoder, context transformer, candidate score head."""
 
-    def __init__(self, cfg: ModelConfig, n_ctx: int = N_CTX):
+    def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.encoder = TrackEncoder(cfg)
         d = cfg.d_model
         self.d_model = d
-        self.pos_emb = nn.Embedding(n_ctx, d)
+        self.pos_emb = nn.Embedding(cfg.n_ctx, d)
         layer = nn.TransformerEncoderLayer(
             d_model=d, nhead=cfg.nhead, dim_feedforward=cfg.ff, dropout=cfg.dropout,
             activation="gelu", batch_first=True, norm_first=True,
@@ -149,7 +150,9 @@ class SpicaRanker:
         self.low_std = torch.tensor(config["lowlevel_std"], dtype=torch.float32)
         self.year_mean = float(config["year_mean"])
         self.year_std = float(config["year_std"])
-        self.n_ctx = int(config["n_ctx"])
+        self.n_ctx = int(config["model"]["n_ctx"])
+        self.high_dim = int(config["model"]["high_dim"])
+        self.low_dim = int(config["model"]["low_dim"])
 
     @classmethod
     def from_pretrained(cls, path: str | Path, device: str = "cpu") -> SpicaRanker:
@@ -161,7 +164,7 @@ class SpicaRanker:
             path = Path(snapshot_download(repo_id=str(path)))
         config = json.loads((path / "config.json").read_text())
         cfg = ModelConfig(**config["model"])
-        model = Ranker(cfg, int(config["n_ctx"]))
+        model = Ranker(cfg)
         model.load_state_dict(load_file(path / "model.safetensors"))
         return cls(model, config, device=device)
 
@@ -179,8 +182,8 @@ class SpicaRanker:
         tracks = [self._track(t) for t in context][-self.n_ctx:]
         n = len(tracks)
         pad = self.n_ctx - n
-        high = [t["highlevel"] for t in tracks] + [torch.zeros(HIGH_DIM)] * pad
-        low = [t["lowlevel"] for t in tracks] + [torch.zeros(self.model.encoder.lowlevel_net[0].in_features)] * pad
+        high = [t["highlevel"] for t in tracks] + [torch.zeros(self.high_dim)] * pad
+        low = [t["lowlevel"] for t in tracks] + [torch.zeros(self.low_dim)] * pad
         year = [t["year"] for t in tracks] + [torch.zeros(2)] * pad
         return {
             "high": torch.stack(high),

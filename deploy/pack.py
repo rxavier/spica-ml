@@ -50,9 +50,6 @@ def main() -> None:
 
     config = {
         "schema_version": meta["schema_version"],
-        "n_ctx": 6,
-        "high_dim": 71,
-        "low_dim": low_dim,
         "model": {
             "d_model": a["d_model"],
             "hidden": a["hidden"],
@@ -61,7 +58,9 @@ def main() -> None:
             "nhead": a.get("nhead", 4),
             "dropout": a["dropout"],
             "year_dim": a.get("year_dim", 16),
+            "high_dim": 71,
             "low_dim": low_dim,
+            "n_ctx": 6,
         },
         "highlevel_columns": meta["ab_names"],
         "lowlevel_columns": meta["lowlevel"]["columns"],
