@@ -11,7 +11,7 @@ OUT = config.DATASET / "tracks_resolved.parquet"
 
 def run():
     con = duckdb.connect()
-    con.execute("SET memory_limit='5GB'")
+    con.execute("SET memory_limit='10GB'")
     con.execute("SET threads=2")
     con.execute(f"SET temp_directory='{config.MB_DIR / 'tmp'}'")
     con.execute(f"""
@@ -21,6 +21,15 @@ def run():
     GROUP BY akey, tkey
     """)
     print("lookup", con.execute("SELECT count(*) FROM lookup").fetchone()[0], flush=True)
+    # ISRC is an exact identifier when the source carries one (NTS tracklists do),
+    # so it is tried before the fuzzy title/artist match.
+    con.execute(f"""
+    CREATE TABLE isrc_lookup AS
+    SELECT isrc, min(mbid) AS mbid
+    FROM read_parquet('{config.MB_DIR / "isrc_map.parquet"}')
+    GROUP BY isrc
+    """)
+    print("isrc", con.execute("SELECT count(*) FROM isrc_lookup").fetchone()[0], flush=True)
     con.execute(f"""
     COPY (
       SELECT t.* EXCLUDE (mbid),
