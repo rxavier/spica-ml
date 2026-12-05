@@ -14,14 +14,18 @@ Deezer, while adding nothing to KEXP when trained on its own.
 ## Repository layout
 
 ```text
-dataset/
-  data/            ab/  mb/  output/     local data, git-ignored
-  src/             the pipeline: ab/ dataset/ mb/ sources/ + config.py
-train/             the next-track ranker
+data/
+  common/          ab/  mb/  config.py      shared AB/MB enrichment
+  transitions/     sources/  build/          the radio archive corpus
+  tags/            Spotify / Jamendo / MSD builders + axes
+  data/            ab/  mb/  output/        local artifacts, git-ignored
+train/
+  common/          artist splits, metrics, tabular students
+  ranker/          the next-track ranker
+  tagger/          the vibe taggers
 ```
 
-`src/` holds the modules directly — there is no package directory to import
-through; run from `dataset/src` (or set `PYTHONPATH=dataset/src`).
+Modules are run from the repository root as `data.*` and `train.*` packages.
 
 ## Pipeline
 
@@ -250,17 +254,15 @@ There are two entry points, because the first stage needs data that is not
 shipped with the code.
 
 **From the sources** (needs the KEXP database and the Deezer tables under
-`dataset/data/` — both were deleted after the 2026 build, so in practice only the
+`data/data/` — both were deleted after the 2026 build, so in practice only the
 BBC step below is re-runnable from scratch):
 
 ```sh
-cd dataset/src
-uv sync
-uv run python -m dataset.build_dataset
-uv run python -m dataset.resolve_mbids
-cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
-uv run python -m dataset.fill_years
-uv run python -m dataset.recover_source_years   # refill years the old build dropped
+uv run --project data python -m data.transitions.build.build_dataset
+uv run --project data python -m data.transitions.build.resolve_mbids
+cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
+uv run --project data python -m data.transitions.build.fill_years
+uv run --project data python -m data.transitions.build.recover_source_years   # refill years the old build dropped
 ```
 
 **From the assembled dataset** (only `output/transitions.parquet`,
@@ -268,13 +270,13 @@ uv run python -m dataset.recover_source_years   # refill years the old build dro
 still runs on a machine without the sources):
 
 ```sh
-uv run python -m dataset.merge_radio         # bbc/ + wxyc/ plays -> output/
-uv run python -m dataset.resolve_mbids       # -> output/tracks_resolved.parquet
-cp ../data/output/tracks_resolved.parquet ../data/output/tracks.parquet
-uv run python -m dataset.fill_years
-uv run python -m dataset.recover_source_years   # refill years the old build dropped
-uv run python -m dataset.build_features      # output/ -> output/features/
-uv run python -m dataset.context_features    # -> output/context/
+uv run --project data python -m data.transitions.build.merge_radio         # bbc/ + wxyc/ plays -> output/
+uv run --project data python -m data.transitions.build.resolve_mbids       # -> output/tracks_resolved.parquet
+cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
+uv run --project data python -m data.transitions.build.fill_years
+uv run --project data python -m data.transitions.build.recover_source_years   # refill years the old build dropped
+uv run --project data python -m data.transitions.build.build_features      # output/ -> output/features/
+uv run --project data python -m data.transitions.build.context_features    # -> output/context/
 ```
 
 `merge_bbc` is separate because `build_dataset` reads the KEXP SQLite and the
@@ -283,11 +285,11 @@ A programming run breaks wherever `gap_next` is missing or outside [-2, 120]s.
 
 Upstream MB and AB tables, run once per dump:
 
-- `python -m mb.mb_recordings`
-- `python -m mb.mb_years`
-- `python -m mb.mb_genres`
-- `python -m ab.ab_highlevel fetch` / `build`
-- `python -m ab.ab_lowlevel fetch`
-- `python -m ab.flatten_lowlevel`
+- `uv run --project data python -m data.common.mb.mb_recordings`
+- `uv run --project data python -m data.common.mb.mb_years`
+- `uv run --project data python -m data.common.mb.mb_genres`
+- `uv run --project data python -m data.common.ab.ab_highlevel fetch` / `build`
+- `uv run --project data python -m data.common.ab.ab_lowlevel fetch`
+- `uv run --project data python -m data.common.ab.flatten_lowlevel`
 
 Dumps default to `/media/tmp/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.

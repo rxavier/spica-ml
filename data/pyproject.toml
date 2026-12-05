@@ -1,0 +1,32 @@
+[project]
+name = "spica-transitions"
+version = "0.1.0"
+description = "Spica transition dataset pipeline: KEXP, Deezer, AcousticBrainz, MusicBrainz"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb",
+    "httpx",
+    "numpy",
+    "polars",
+    "tqdm",
+    "zstandard",
+]
+
+[dependency-groups]
+dev = [
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
+
+# Run from the repository root so the `data` package resolves.
+#   uv sync --project data
+#   uv run --project data python -m data.transitions.build.build_features   (see DATASETS.md)
+[tool.uv]
+package = false
