@@ -35,7 +35,7 @@ def model_config(args) -> ModelConfig:
         hidden=args.hidden,
         artist_dim=args.artist_dim,
         dropout=args.dropout,
-        use_ab=not args.no_ab,
+        use_ab=not getattr(args, "no_highlevel", getattr(args, "no_ab", False)),
         use_artist=not args.no_artist,
         use_year=not args.no_year,
         use_genre=not args.no_genre,
@@ -336,7 +336,9 @@ def main() -> None:
     ap.add_argument("--hidden", type=int, default=defaults.hidden)
     ap.add_argument("--artist-dim", type=int, default=defaults.artist_dim)
     ap.add_argument("--dropout", type=float, default=defaults.dropout)
-    ap.add_argument("--no-ab", action="store_true")
+    ap.add_argument("--no-highlevel", "--no-ab", dest="no_highlevel",
+                    action="store_true",
+                    help="drop the 71 high-level classifier dims, keep low-level and year")
     ap.add_argument("--no-artist", action="store_true")
     ap.add_argument("--no-year", action="store_true")
     ap.add_argument("--no-genre", action="store_true")
