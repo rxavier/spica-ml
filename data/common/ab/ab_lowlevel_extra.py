@@ -107,11 +107,20 @@ def main() -> None:
     ap.add_argument("--cache", default=str(config.AB_DIR / "lowlevel_cache.sqlite"))
     args = ap.parse_args()
 
-    ids = pl.read_parquet(args.mbids).get_column("mbid").unique().to_list()
-    if args.limit and args.limit < len(ids):
-        rng = np.random.default_rng(args.seed)
-        ids = [ids[i] for i in rng.permutation(len(ids))[: args.limit]]
-    asyncio.run(fetch(ids, args.cache, args.concurrency))
+    # sorted, so the seeded sample is the same on every run; cached MBIDs are
+    # removed before the limit so a rerun makes progress instead of re-sampling.
+    ids = sorted(set(pl.read_parquet(args.mbids).get_column("mbid").to_list()))
+    con = connect(args.cache)
+    cached = {r[0] for r in con.execute("select mbid from lowlevel")}
+    con.close()
+    uncached = [m for m in ids if m not in cached]
+    rng = np.random.default_rng(args.seed)
+    todo = uncached
+    if args.limit and args.limit < len(uncached):
+        todo = [uncached[i] for i in rng.permutation(len(uncached))[: args.limit]]
+    print(f"available {len(ids):,}; cached {len(ids) - len(uncached):,}; "
+          f"uncached {len(uncached):,}; fetching {len(todo):,}", flush=True)
+    asyncio.run(fetch(todo, args.cache, args.concurrency))
 
 
 if __name__ == "__main__":
