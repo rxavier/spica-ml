@@ -52,9 +52,10 @@ AB_DIM = 71
 # What the model actually consumes per track: the genre bitmap plus the two flags.
 GENRE_DIM = N_GENRES + 2
 
-# AcousticBrainz lowlevel: the numeric scalar columns the extractor emits, from
-# which the 71 highlevel probabilities are computed. Free at inference (same
-# extractor run), and far more detailed than the classifiers.
+# AcousticBrainz lowlevel: the numeric scalar columns the extractor emits. These
+# plus the year are the whole model input: dropping the 71 high-level classifiers
+# changes validation R@1 by nothing on identical rows (see RESULTS.md), so the
+# Gaia/SVM path is not part of the release.
 #
 # The catalogue ships all 527, but 85 of them are undefined on >=99% of tracks
 # (the key, hpcp-crest and silence-rate families), so they are constant once
@@ -100,7 +101,6 @@ class ModelConfig:
     layers: int = 2
     nhead: int = 4
     ff: int = 256
-    use_ab: bool = True
     use_artist: bool = True
     use_year: bool = True
     use_genre: bool = True
@@ -112,7 +112,7 @@ class ModelConfig:
     # the delta is per (anchor, candidate) and costs a subtraction plus one small
     # linear at scoring time.
     use_delta: bool = False
-    delta_dim: int = AB_DIM + LOWLEVEL_DIM  # overwritten from the prepared data
+    delta_dim: int = LOWLEVEL_DIM  # overwritten from the prepared data
 
 
 def run_dir(name: str) -> Path:

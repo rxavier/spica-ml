@@ -1,9 +1,9 @@
 """Build the Hugging Face model directory from a training checkpoint.
 
-The released model uses high-level and low-level Essentia features plus the year,
-with the context transformer. Everything else the trainer can switch on — artist
-id, genres, the anchor delta — is an ablation, not part of the release, so its
-weights are dropped here rather than shipped as dead tensors.
+The released model uses the Essentia low-level features plus the year, with the
+context transformer. Everything else the trainer can switch on — high-level
+classifiers, artist id, genres, the anchor delta — is an ablation, not part of the
+release, so its weights are dropped here rather than shipped as dead tensors.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from pathlib import Path
 import torch
 from safetensors.torch import save_file
 
-DROP = ("encoder.artist_emb.", "encoder.artist_net.", "encoder.genre_net.")
-RENAME = {"encoder.ab_net.": "encoder.highlevel_net."}
+DROP = ("encoder.artist_emb.", "encoder.artist_net.", "encoder.genre_net.",
+        "encoder.ab_net.")
 
 
 def released_state(model_state: dict) -> dict:
@@ -25,9 +25,6 @@ def released_state(model_state: dict) -> dict:
     for key, value in model_state.items():
         if key.startswith(DROP):
             continue
-        for old, new in RENAME.items():
-            if key.startswith(old):
-                key = new + key[len(old):]
         out[key] = value.contiguous()
     return out
 
@@ -58,19 +55,15 @@ def main() -> None:
             "nhead": a.get("nhead", 4),
             "dropout": a["dropout"],
             "year_dim": a.get("year_dim", 16),
-            "high_dim": 71,
             "low_dim": low_dim,
             "n_ctx": 6,
         },
-        "highlevel_columns": meta["ab_names"],
         "lowlevel_columns": meta["lowlevel"]["columns"],
         "lowlevel_mean": meta["lowlevel_mean"],
         "lowlevel_std": meta["lowlevel_std"],
         "year_mean": meta["year_mean"],
         "year_std": meta["year_std"],
         "feature_contract": {
-            "highlevel": "71 Essentia high-level classifier probabilities, in "
-                         "highlevel_columns order",
             "lowlevel": f"{low_dim} Essentia numeric low-level descriptors, raw "
                         "units, in lowlevel_columns order; standardised here",
             "year": "earliest MusicBrainz official release year, 0 when unknown",

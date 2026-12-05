@@ -1,18 +1,18 @@
 """Spica next-track ranker: the released model, and nothing else.
 
 One file plus ``model.safetensors`` and ``config.json`` is enough to score
-candidates. The checkpoint uses Essentia high-level and low-level features plus
-the release year; it has a context transformer and no optional branches, so there
-are no feature flags here either.
+candidates. The checkpoint uses the Essentia low-level features plus the release
+year; it has a context transformer and no optional branches, so there are no
+feature flags here either.
 
 A track is a dict::
 
-    {"highlevel": [...71 floats], "lowlevel": [...442 floats], "year": 1998}
+    {"lowlevel": [...377 floats], "year": 1998}
 
-``highlevel`` are Essentia's high-level classifier probabilities (the vector
-AcousticBrainz publishes); ``lowlevel`` are the numeric low-level descriptors from
-the same extraction, in raw units — they are standardised here with the mean and
-standard deviation shipped in ``config.json``.
+``lowlevel`` are the numeric low-level descriptors published by AcousticBrainz,
+in raw units — they are standardised here with the mean and standard deviation
+shipped in ``config.json``. ``year`` is the earliest official MusicBrainz release
+year, ``0`` when unknown.
 
 Usage::
 
@@ -43,8 +43,7 @@ class ModelConfig:
     nhead: int = 4
     dropout: float = 0.1
     year_dim: int = 16
-    high_dim: int = 71
-    low_dim: int = 442
+    low_dim: int = 377
     n_ctx: int = 6
 
 
@@ -53,24 +52,19 @@ class TrackEncoder(nn.Module):
 
     def __init__(self, cfg: ModelConfig):
         super().__init__()
-        self.highlevel_net = nn.Sequential(
-            nn.Linear(cfg.high_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
-            nn.Linear(cfg.hidden, cfg.hidden), nn.GELU(), nn.LayerNorm(cfg.hidden),
-        )
         self.lowlevel_net = nn.Sequential(
             nn.Linear(cfg.low_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
             nn.LayerNorm(cfg.hidden),
         )
         self.year_net = nn.Sequential(nn.Linear(2, cfg.year_dim), nn.GELU())
         self.proj = nn.Sequential(
-            nn.Linear(2 * cfg.hidden + cfg.year_dim, cfg.d_model),
+            nn.Linear(cfg.hidden + cfg.year_dim, cfg.d_model),
             nn.LayerNorm(cfg.d_model), nn.GELU(), nn.Dropout(cfg.dropout),
         )
         self.out_dim = cfg.d_model
 
-    def forward(self, highlevel, lowlevel, year):
+    def forward(self, lowlevel, year):
         return self.proj(torch.cat([
-            self.highlevel_net(highlevel),
             self.lowlevel_net(lowlevel),
             self.year_net(year),
         ], dim=-1))
@@ -99,17 +93,16 @@ class Ranker(nn.Module):
             nn.Linear(3 * d, d), nn.GELU(), nn.Dropout(cfg.dropout), nn.Linear(d, 1)
         )
 
-    def encode_tracks(self, highlevel, lowlevel, year):
-        shape = list(highlevel.shape[:-1])
+    def encode_tracks(self, lowlevel, year):
+        shape = list(lowlevel.shape[:-1])
         flat = self.encoder(
-            highlevel.reshape(-1, highlevel.shape[-1]),
             lowlevel.reshape(-1, lowlevel.shape[-1]),
             year.reshape(-1, year.shape[-1]),
         )
         return flat.reshape(shape + [self.d_model])
 
-    def encode_context(self, ctx_high, ctx_low, ctx_year, ctx_mask):
-        ctx = self.encode_tracks(ctx_high, ctx_low, ctx_year)
+    def encode_context(self, ctx_low, ctx_year, ctx_mask):
+        ctx = self.encode_tracks(ctx_low, ctx_year)
         ctx = ctx + self.pos_emb.weight[: ctx.shape[1]].unsqueeze(0)
         ctx = self.ctx_enc(ctx, src_key_padding_mask=~ctx_mask)
         ctx = self.ctx_norm(ctx)
@@ -125,10 +118,9 @@ class Ranker(nn.Module):
         context = summary.unsqueeze(1).expand_as(cand)
         return self.head(torch.cat([cand, context, cand * context], dim=-1)).squeeze(-1)
 
-    def forward(self, ctx_high, ctx_low, ctx_year, ctx_mask,
-                cand_high, cand_low, cand_year):
-        ctx, summary = self.encode_context(ctx_high, ctx_low, ctx_year, ctx_mask)
-        cand = self.encode_tracks(cand_high, cand_low, cand_year)
+    def forward(self, ctx_low, ctx_year, ctx_mask, cand_low, cand_year):
+        ctx, summary = self.encode_context(ctx_low, ctx_year, ctx_mask)
+        cand = self.encode_tracks(cand_low, cand_year)
         return self.score(summary, cand, ctx, ctx_mask)
 
 
@@ -151,7 +143,6 @@ class SpicaRanker:
         self.year_mean = float(config["year_mean"])
         self.year_std = float(config["year_std"])
         self.n_ctx = int(config["model"]["n_ctx"])
-        self.high_dim = int(config["model"]["high_dim"])
         self.low_dim = int(config["model"]["low_dim"])
 
     @classmethod
@@ -173,7 +164,6 @@ class SpicaRanker:
         low = torch.clamp((low - self.low_mean) / self.low_std, -10.0, 10.0)
         year = torch.tensor([float(track.get("year") or 0.0)], dtype=torch.float32)
         return {
-            "highlevel": torch.tensor(track["highlevel"], dtype=torch.float32),
             "lowlevel": low,
             "year": year_features(year, self.year_mean, self.year_std)[0],
         }
@@ -182,11 +172,9 @@ class SpicaRanker:
         tracks = [self._track(t) for t in context][-self.n_ctx:]
         n = len(tracks)
         pad = self.n_ctx - n
-        high = [t["highlevel"] for t in tracks] + [torch.zeros(self.high_dim)] * pad
         low = [t["lowlevel"] for t in tracks] + [torch.zeros(self.low_dim)] * pad
         year = [t["year"] for t in tracks] + [torch.zeros(2)] * pad
         return {
-            "high": torch.stack(high),
             "low": torch.stack(low),
             "year": torch.stack(year),
             "mask": torch.tensor([True] * n + [False] * pad),
@@ -198,13 +186,11 @@ class SpicaRanker:
         ctx = self._context(context)
         cand = [self._track(t) for t in candidates]
         dev = self.device
-        ctx_high = ctx["high"].unsqueeze(0).to(dev)
         ctx_low = ctx["low"].unsqueeze(0).to(dev)
         mask = ctx["mask"].unsqueeze(0).to(dev)
         ctx_enc, summary = self.model.encode_context(
-            ctx_high, ctx_low, ctx["year"].unsqueeze(0).to(dev), mask)
-        cand_high = torch.stack([c["highlevel"] for c in cand]).unsqueeze(0).to(dev)
+            ctx_low, ctx["year"].unsqueeze(0).to(dev), mask)
         cand_low = torch.stack([c["lowlevel"] for c in cand]).unsqueeze(0).to(dev)
         cand_year = torch.stack([c["year"] for c in cand]).unsqueeze(0).to(dev)
-        emb = self.model.encode_tracks(cand_high, cand_low, cand_year)
+        emb = self.model.encode_tracks(cand_low, cand_year)
         return self.model.score(summary, emb, ctx_enc, mask).squeeze(0).cpu()

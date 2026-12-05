@@ -96,7 +96,7 @@ def encode_catalogue(model, pool: PoolData, device: str, cache: Path) -> torch.T
         b = pool.batch(np.arange(start, stop))
         with torch.no_grad():
             emb[start:stop] = model.encode_tracks(
-                b["ab"].to(device), b["artist"].to(device), b["year"].to(device),
+                b["artist"].to(device), b["year"].to(device),
                 b["genre"].to(device), b["lowlevel"].to(device))
     np.save(cache, emb.cpu().numpy())
     info.write_text(json.dumps({"rows": len(pool), "d_model": d}))
@@ -120,7 +120,6 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
                 < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None])
         with torch.no_grad():
             ctx, summary = model.encode_context(
-                torch.stack([x["ctx_ab"] for x in items]).to(device),
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),

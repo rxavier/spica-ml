@@ -101,7 +101,6 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
         set_size[start:start + b] = [len(s) for s in sets]
         with torch.no_grad():
             ctx_t, summary = model.encode_context(
-                torch.stack([x["ctx_ab"] for x in items]).to(device),
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),

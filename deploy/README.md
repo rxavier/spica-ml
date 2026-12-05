@@ -19,22 +19,25 @@ This is a ranking model, not a generative one: it produces one score per candida
 ## Architecture
 
 ```
-track       -> Essentia high-level 71 + low-level 377 + year -> 256-d vector
+track       -> Essentia low-level 377 + year -> 256-d vector
                (shared encoder, no context: the catalogue is encoded once)
 recent 6    -> + positional embeddings -> 2-layer transformer -> mean summary
 candidate   -> cross-attention over the context tokens
 score       = MLP([candidate, summary, candidate * summary])
 ```
 
-1.84M parameters. No optional branches: the checkpoint, the code and the config carry
+1.68M parameters. No optional branches: the checkpoint, the code and the config carry
 only what this model uses.
+
+The 71 Essentia high-level classifier probabilities are **not** an input. Dropping
+them costs 1.4% relative validation R@1 (.0812 vs .0823 on identical rows), i.e. noise,
+and it removes the Gaia/SVM stage from the analyzer entirely.
 
 ## Inputs
 
 | key | shape | notes |
 |---|---|---|
-| `highlevel` | 71 floats | Essentia high-level classifier probabilities, order in `config.json:highlevel_columns` |
-| `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
+| `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `config.json:lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
 | `year` | int | earliest MusicBrainz official release year; `0` = unknown, encoded as `[z, known]` |
 
 ## Usage
@@ -44,8 +47,8 @@ from spica_ranker import SpicaRanker
 
 ranker = SpicaRanker.from_pretrained("rxavier/spica-ranker")
 
-context = [{"highlevel": [...], "lowlevel": [...], "year": 1998}, ...]  # oldest first
-candidates = [{"highlevel": [...], "lowlevel": [...], "year": 2001}, ...]
+context = [{"lowlevel": [...], "year": 1998}, ...]  # oldest first
+candidates = [{"lowlevel": [...], "year": 2001}, ...]
 
 scores = ranker.score(context, candidates)     # [n_candidates]
 best = candidates[int(scores.argmax())]
@@ -56,7 +59,7 @@ the head re-run per query — a 256×256 projection and one matmul over the cata
 
 ## ONNX
 
-`onnx/ranker.onnx` is the same weights in one self-contained file (7.4 MB, opset 17,
+`onnx/ranker.onnx` is the same weights in one self-contained file (6.8 MB, opset 17,
 dynamic batch and candidate axes, context length fixed at 6). `onnx_runner.py` needs
 only numpy and onnxruntime:
 
@@ -67,7 +70,7 @@ ranker = SpicaOnnx.from_pretrained("rxavier/spica-ranker")
 scores = ranker.score(context, candidates)
 ```
 
-Parity with the PyTorch module: max abs error 3e-6. The export is reproducible from
+Parity with the PyTorch module: max abs error 2.2e-6. The export is reproducible from
 the training repo with `python -m deploy.export_onnx --packed <dir> --out <dir>`.
 
 ## Evaluation
@@ -79,32 +82,30 @@ Pooled 256-candidate evaluation on a held-out, source-split validation set
 |---|---:|
 | random | .0039 |
 | Essentia cosine to the context | ~.01 |
-| **this model** | **.0823** |
-| macro average over sources | .0670 |
+| **this model** | **.0812** |
+| macro average over sources | .0660 |
 
 Per source, in validation rows:
 
 ```
-kexp .1021   deezer .0802   bbc1 .0934   bbc6 .0334
-nts  .1137   wxyc   .0480   abc  .0415   bbc2 .0235
+kexp .1004   nts  .1153   bbc1 .0878   deezer .0768
+wxyc .0480   abc  .0393   bbc6 .0333   bbc2   .0275
 ```
 
-The pooled number is flattered by rows whose answer is another track by the artist
-that just played: 7.1% of rows, R@1 .3403 there. On the 93% where the next track is a
-different artist the model scores **.0626** — the honest figure, and the one that
-matters in production, which never repeats an artist.
+By context length: one track .0667, two .0887, three or more .1165. Cold-start rows
+(no play history for the anchor) .0726, warm .0818, track-disjoint .1288.
 
 Against the whole catalogue (403,219 recordings, production filters applied, 2,000
-rows), `hit@1k` is **13.7%** and `hit@32` **1.4%**, with a median rank of 25,110 —
-ranks are larger than on the earlier 234k catalogue simply because it is larger;
-`p_better` (the chance the positive outscores a random catalogue track) is .839.
+rows), `hit@1k` is **13.9%** with a median rank of 24,571 and `p_better` .836 (the
+chance the positive outscores a random catalogue track). Ranks are large because the
+catalogue is large; the same model scores .1482 at 256 candidates, .3488 at 32.
 
 Ranked against every continuation the corpus observed for an anchor (median 12 per
-anchor): `hit@1 2.75%`, `hit@10 9.0%`, `hit@32 15.5%`; a plain Essentia cosine
-scores 1.4%, 2.0% and 1.9% on the same sets, so the model roughly doubles it at rank
-1 and is ~8x at hit@32. This metric is sensitive to the corpus — the answer sets and
-the candidate pool both move with it — so compare it within one build, never across
-builds.
+anchor): `hit@1 2.75%`, `hit@10 8.90%`, `hit@32 14.9%`, `hit@100 24.8%`. A plain
+cosine over the 71 high-level dims scores 2.65%, 2.95%, 3.35% and 4.45% on the same
+sets, and over all features 2.85%, 3.20%, 4.25% and 6.45%. This metric is sensitive
+to the corpus — the answer sets and the candidate pool both move with it — so compare
+it within one build, never across builds.
 
 ## What was tried
 
@@ -114,6 +115,7 @@ All on the same corpus, selected on validation R@1:
 |---|---|
 | drop year | −33% |
 | drop low-level features | −25% |
+| drop the 71 high-level classifier dims | −1.4% (.0812 vs .0823, identical rows): noise |
 | holes in sequences (train only) | −7.6% |
 | context truncation augmentation | +0.7%, noise (was repairing hole damage) |
 | tighter false-negative guard (cosine 0.85) | noise |
@@ -133,11 +135,10 @@ All on the same corpus, selected on validation R@1:
   before ranking; the metrics above already apply that filter.
 - **Exact-match metrics understate it.** The next track is not uniquely determined,
   so R@1 against the one that happened is a lower bound.
-- **Feature provenance.** Trained on AcousticBrainz features as published (crowd
-  submissions from arbitrary audio). Computing the same features locally with
-  Essentia reproduces the 71 high-level dims at r ≈ 0.80 against the stored values —
-  the same as AcousticBrainz's own self-consistency (r ≈ 0.82) — so locally computed
-  features are interchangeable within that noise.
+- **Feature provenance.** Trained on AcousticBrainz low-level features as published
+  (crowd submissions from arbitrary audio). Computing the same descriptors locally
+  with the same Essentia binary reproduces them closely; audio encoding is the main
+  source of variance.
 - It ranks; it has no notion of a listener's taste beyond the supplied context.
 
 ## Training data

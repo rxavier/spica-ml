@@ -1,11 +1,11 @@
-"""Shared track encoder: acoustic features, artist identity, year, genres."""
+"""Shared track encoder: low-level acoustic features, artist identity, year, genres."""
 
 from __future__ import annotations
 
 import torch
 from torch import nn
 
-from ..config import AB_DIM, GENRE_DIM, ModelConfig
+from ..config import GENRE_DIM, ModelConfig
 
 
 class TrackEncoder(nn.Module):
@@ -13,20 +13,11 @@ class TrackEncoder(nn.Module):
 
     def __init__(self, cfg: ModelConfig, n_artists: int):
         super().__init__()
-        self.use_ab = cfg.use_ab
         self.use_artist = cfg.use_artist
         self.use_year = cfg.use_year
         self.use_genre = cfg.use_genre
         self.use_lowlevel = cfg.use_lowlevel
 
-        self.ab_net = nn.Sequential(
-            nn.Linear(AB_DIM, cfg.hidden),
-            nn.GELU(),
-            nn.Dropout(cfg.dropout),
-            nn.Linear(cfg.hidden, cfg.hidden),
-            nn.GELU(),
-            nn.LayerNorm(cfg.hidden),
-        )
         self.artist_emb = nn.Embedding(n_artists, cfg.artist_dim, padding_idx=0)
         self.artist_net = nn.Sequential(nn.Linear(cfg.artist_dim, cfg.artist_dim), nn.GELU())
         # two inputs: standardised year, and whether the year is known
@@ -42,7 +33,6 @@ class TrackEncoder(nn.Module):
         )
 
         in_dim = (
-            (cfg.hidden if cfg.use_ab else 0)
             + (cfg.hidden if cfg.use_lowlevel else 0)
             + (cfg.artist_dim if cfg.use_artist else 0)
             + (cfg.year_dim if cfg.use_year else 0)
@@ -58,15 +48,12 @@ class TrackEncoder(nn.Module):
 
     def forward(
         self,
-        ab: torch.Tensor,
         artist: torch.Tensor,
         year: torch.Tensor,
         genre: torch.Tensor,
         lowlevel: torch.Tensor,
     ) -> torch.Tensor:
         parts: list[torch.Tensor] = []
-        if self.use_ab:
-            parts.append(self.ab_net(ab))
         if self.use_lowlevel:
             parts.append(self.lowlevel_net(lowlevel))
         if self.use_artist:

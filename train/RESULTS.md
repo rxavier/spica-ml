@@ -11,6 +11,7 @@ architecture and flags as `strict-final`.
 | run | corpus | val R@1 | macro |
 |---|---|---:|---:|
 | **v9** | expanded (403k recordings, 853k rows) | **.0823** | **.0670** |
+| **v9-nohl** | v9 with the 71 high-level dims dropped (released) | .0812 | .0660 |
 | strict-final | old corpus (234k), scored on the new val | .0752 | .0576 |
 
 Paired over the same 169,670 rows: **+0.0072, z = +12.1**. Every source improves,
@@ -22,6 +23,19 @@ wxyc .0480 · abc .0415 · bbc6 .0334 · bbc2 .0235. Different-artist rows only
 (92.9% of rows): **.0626**, against .0567 for `strict-final` on the same rows.
 Library scale: `hit@1k` **13.7%**, `hit@32` **1.4%**, `p_better` .839 over the
 403,219-recording catalogue.
+
+`v9-nohl` is `v9`'s exact command with the 71 high-level dims removed. That block
+was never ablated before — the earlier tables only tested year and low-level. On the
+same 169,670 rows it scores **.0812** against .0823 (−1.4% relative), and the
+per-source deltas go both ways: bbc2 +18%, nts +1.2%, bbc6 flat, kexp −1.7%,
+deezer −3.9%, abc −5.1%, bbc1 −5.7%. On that evidence the block is worth nothing
+measurable, and removing it removes the whole Gaia/SVM stage: 18 AcousticBrainz
+classifiers, their non-commercial weights, ~9 s of chain loading and ~80 ms per
+track. **`v9-nohl` is the released model.**
+
+The 71 dims stay in the dataset and in `prep_v9`: they cost nothing to ship, the
+false-negative guard still uses them as a duplicate filter, and other work may want
+them. They are simply no longer model input.
 
 ## Previous corpus: `runs_v8`, December 2026
 

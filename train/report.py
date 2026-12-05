@@ -112,8 +112,6 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
         cand_ids = pos_pool[cand]
         feats = pool.batch(cand_ids.reshape(-1))
         n = len(rows)
-        ab = torch.cat([torch.from_numpy(np.asarray(data.pos_ab)[rows]).unsqueeze(1),
-                        feats["ab"].reshape(n, k - 1, -1)], dim=1).to(device)
         artist = torch.cat([torch.from_numpy(np.asarray(data.pos_artist)[rows]).unsqueeze(1),
                             feats["artist"].reshape(n, k - 1)], dim=1).to(device)
         year = torch.cat(
@@ -128,7 +126,6 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
                 < torch.as_tensor(np.asarray(data.ctx_len)[rows])[:, None]).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
-                torch.from_numpy(np.asarray(data.ctx_ab)[rows]).to(device),
                 torch.from_numpy(np.asarray(data.ctx_artist)[rows]).to(device),
                 year_features(np.asarray(data.ctx_year)[rows], data.year_mean,
                               data.year_std).to(device),
@@ -137,7 +134,7 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
                 mask,
             )
             logits = model.score(
-                summary, model.encode_tracks(ab, artist, year, genre, lowlevel), ctx, mask
+                summary, model.encode_tracks(artist, year, genre, lowlevel), ctx, mask
             )
         chunks.append(logits.float().cpu().numpy())
         # Same groups, scored by plain cosine to the context mean.

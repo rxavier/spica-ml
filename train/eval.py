@@ -66,7 +66,6 @@ class _Positives:
         self.ids = np.asarray(data.pos_pool)[picks]                # [n, keys]
         features = pool.batch(self.ids.reshape(-1))
         n, k = self.ids.shape
-        self.ab = features["ab"].reshape(n, k, -1)
         self.artist = features["artist"].reshape(n, k)
         self.year = features["year"].reshape(n, k, -1)
         self.genre = features["genre"].reshape(n, k, -1)
@@ -90,7 +89,7 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
                         shuffle=False, num_workers=0)
     out = []
     for batch in loader:
-        n = batch["pos_ab"].shape[0]
+        n = batch["pos_lowlevel"].shape[0]
         batch_rows = rows[len(out) * batch_size: len(out) * batch_size + n]
         src = np.asarray(data.source)[batch_rows]
         picks = np.stack([
@@ -99,7 +98,6 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
         ])
         cand = _Positives(data, picks, pool)
 
-        ab = torch.cat([batch["pos_ab"].unsqueeze(1), cand.ab], dim=1).to(device)
         artist = torch.cat([batch["pos_artist"].unsqueeze(1), cand.artist], dim=1).to(device)
         year = torch.cat([batch["pos_year"].unsqueeze(1), cand.year], dim=1).to(device)
         genre = torch.cat([batch["pos_genre"].unsqueeze(1), cand.genre], dim=1).to(device)
@@ -108,17 +106,16 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
         mask = _ctx_mask(batch["ctx_len"]).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
-                batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
+                batch["ctx_artist"].to(device),
                 batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
                 batch["ctx_lowlevel"].to(device), mask,
             )
             delta = None
             if getattr(model, "use_delta", False):
                 delta = model.anchor_delta(
-                    batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
-                    ab, lowlevel)
+                    batch["ctx_lowlevel"].to(device), mask, lowlevel)
             logits = model.score(
-                summary, model.encode_tracks(ab, artist, year, genre, lowlevel), ctx, mask,
+                summary, model.encode_tracks(artist, year, genre, lowlevel), ctx, mask,
                 delta=delta,
             )
         scores = logits.float().cpu().numpy()

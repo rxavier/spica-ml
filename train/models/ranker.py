@@ -52,15 +52,13 @@ class Ranker(nn.Module):
 
     def encode_tracks(
         self,
-        ab: torch.Tensor,
         artist: torch.Tensor,
         year: torch.Tensor,
         genre: torch.Tensor,
         lowlevel: torch.Tensor,
     ) -> torch.Tensor:
-        shape = list(ab.shape[:-1])
+        shape = list(lowlevel.shape[:-1])
         flat = self.encoder(
-            ab.reshape(-1, ab.shape[-1]),
             artist.reshape(-1),
             year.reshape(-1, year.shape[-1]),
             genre.reshape(-1, genre.shape[-1]),
@@ -70,7 +68,6 @@ class Ranker(nn.Module):
 
     def encode_context(
         self,
-        ctx_ab: torch.Tensor,
         ctx_artist: torch.Tensor,
         ctx_year: torch.Tensor,
         ctx_genre: torch.Tensor,
@@ -82,7 +79,7 @@ class Ranker(nn.Module):
         ``use_context=False`` zeroes it, which makes the score independent of the
         context — the null test that proves a metric is not measuring a prior.
         """
-        ctx = self.encode_tracks(ctx_ab, ctx_artist, ctx_year, ctx_genre, ctx_lowlevel)
+        ctx = self.encode_tracks(ctx_artist, ctx_year, ctx_genre, ctx_lowlevel)
         if not self.use_context:
             zeros = torch.zeros(ctx.shape[0], ctx.shape[2], device=ctx.device, dtype=ctx.dtype)
             return ctx, zeros
@@ -95,8 +92,7 @@ class Ranker(nn.Module):
                                                                         ).clamp(min=1.0)
         return ctx, summary
 
-    def anchor_delta(self, ctx_ab: torch.Tensor, ctx_lowlevel: torch.Tensor,
-                     ctx_mask: torch.Tensor, cand_ab: torch.Tensor,
+    def anchor_delta(self, ctx_lowlevel: torch.Tensor, ctx_mask: torch.Tensor,
                      cand_lowlevel: torch.Tensor) -> torch.Tensor:
         """Candidate minus the most recent context track, per raw feature.
 
@@ -105,11 +101,9 @@ class Ranker(nn.Module):
         encoded embeddings.
         """
         last = ctx_mask.long().sum(1).clamp(min=1) - 1
-        rows = torch.arange(ctx_ab.shape[0], device=ctx_ab.device)
-        anchor_ab = ctx_ab[rows, last]
-        anchor_ll = ctx_lowlevel[rows, last]
-        return torch.cat([cand_ab - anchor_ab.unsqueeze(1),
-                          cand_lowlevel - anchor_ll.unsqueeze(1)], dim=-1)
+        rows = torch.arange(ctx_lowlevel.shape[0], device=ctx_lowlevel.device)
+        anchor = ctx_lowlevel[rows, last]
+        return cand_lowlevel - anchor.unsqueeze(1)
 
     def score(
         self,
@@ -134,23 +128,21 @@ class Ranker(nn.Module):
 
     def forward(
         self,
-        ctx_ab: torch.Tensor,
         ctx_artist: torch.Tensor,
         ctx_year: torch.Tensor,
         ctx_genre: torch.Tensor,
         ctx_lowlevel: torch.Tensor,
         ctx_mask: torch.Tensor,
-        cand_ab: torch.Tensor,
         cand_artist: torch.Tensor,
         cand_year: torch.Tensor,
         cand_genre: torch.Tensor,
         cand_lowlevel: torch.Tensor,
     ) -> torch.Tensor:
         """Return logits of shape [batch, candidates] with the positive first."""
-        ctx, summary = self.encode_context(ctx_ab, ctx_artist, ctx_year, ctx_genre,
+        ctx, summary = self.encode_context(ctx_artist, ctx_year, ctx_genre,
                                            ctx_lowlevel, ctx_mask)
-        cand = self.encode_tracks(cand_ab, cand_artist, cand_year, cand_genre, cand_lowlevel)
+        cand = self.encode_tracks(cand_artist, cand_year, cand_genre, cand_lowlevel)
         delta: torch.Tensor | None = None
         if self.use_delta:
-            delta = self.anchor_delta(ctx_ab, ctx_lowlevel, ctx_mask, cand_ab, cand_lowlevel)
+            delta = self.anchor_delta(ctx_lowlevel, ctx_mask, cand_lowlevel)
         return self.score(summary, cand, ctx, ctx_mask, delta=delta)

@@ -8,7 +8,7 @@ or acoustically indistinguishable from the context / anchor.
 Example::
 
     python -m train.train --name main --epochs 10 --ipw-beta 0.5 \\
-        --sources kexp deezer --ab-jitter 0.02
+        --sources kexp deezer
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ def model_config(args) -> ModelConfig:
         hidden=args.hidden,
         artist_dim=args.artist_dim,
         dropout=args.dropout,
-        use_ab=not getattr(args, "no_highlevel", getattr(args, "no_ab", False)),
         use_artist=not args.no_artist,
         use_year=not args.no_year,
         use_genre=not args.no_genre,
@@ -53,7 +52,7 @@ def model_config(args) -> ModelConfig:
 def build_model(args, meta: dict) -> Ranker:
     cfg = model_config(args)
     ll_dim = len(meta["lowlevel"]["columns"])
-    cfg = replace(cfg, lowlevel_dim=ll_dim, delta_dim=config.AB_DIM + ll_dim)
+    cfg = replace(cfg, lowlevel_dim=ll_dim, delta_dim=ll_dim)
     return Ranker(cfg, meta["n_artists"], config.N_CTX)
 
 
@@ -127,23 +126,19 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
         mask = (torch.arange(config.N_CTX, device=device)[None, :]
                 < batch["ctx_len"][:, None].to(device))
     ctx, summary = model.encode_context(
-        batch["ctx_ab"].to(device), batch["ctx_artist"].to(device),
-        batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
-        batch["ctx_lowlevel"].to(device), mask,
+        batch["ctx_artist"].to(device), batch["ctx_year"].to(device),
+        batch["ctx_genre"].to(device), batch["ctx_lowlevel"].to(device), mask,
     )
     cand = model.encode_tracks(
-        batch["pos_ab"].to(device), batch["pos_artist"].to(device),
-        batch["pos_year"].to(device), batch["pos_genre"].to(device),
-        batch["pos_lowlevel"].to(device),
+        batch["pos_artist"].to(device), batch["pos_year"].to(device),
+        batch["pos_genre"].to(device), batch["pos_lowlevel"].to(device),
     )
     rows = cand.shape[0]
     delta = None
     if model.use_delta:
-        pos_ab = batch["pos_ab"].to(device)
         pos_ll = batch["pos_lowlevel"].to(device)
         delta = model.anchor_delta(
-            batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
-            pos_ab.unsqueeze(0).expand(rows, rows, -1),
+            batch["ctx_lowlevel"].to(device), mask,
             pos_ll.unsqueeze(0).expand(rows, rows, -1),
         )
     logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask,
@@ -154,7 +149,6 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     if neg is not None:
         k = neg["ids"].shape[1]
         extra = model.encode_tracks(
-            neg["ab"].to(device).reshape(rows, k, -1),
             neg["artist"].to(device).reshape(rows, k),
             neg["year"].to(device).reshape(rows, k, -1),
             neg["genre"].to(device).reshape(rows, k, -1),
@@ -163,8 +157,7 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
         extra_delta = None
         if model.use_delta:
             extra_delta = model.anchor_delta(
-                batch["ctx_ab"].to(device), batch["ctx_lowlevel"].to(device), mask,
-                neg["ab"].to(device).reshape(rows, k, -1),
+                batch["ctx_lowlevel"].to(device), mask,
                 neg["lowlevel"].to(device).reshape(rows, k, -1),
             )
         extra_logits = model.score(summary, extra, ctx, mask, delta=extra_delta)
@@ -256,7 +249,7 @@ def build_artist_negs(batch: dict, sampler, pool, index,
     return {
         "ids": torch.from_numpy(ids),
         "keep": torch.from_numpy(keep),
-        "ab": feats["ab"], "artist": feats["artist"], "year": feats["year"],
+        "artist": feats["artist"], "year": feats["year"],
         "genre": feats["genre"], "lowlevel": feats["lowlevel"],
     }
 
@@ -281,14 +274,6 @@ def chop_mask(ctx_len: torch.Tensor, p: float, minimum: int, n_ctx: int):
     L = torch.minimum(L.clamp(min=1), ctx_len)
     pos = torch.arange(n_ctx)[None, :]
     return (pos >= (ctx_len - L)[:, None]) & (pos < ctx_len[:, None])
-
-
-def augment_ab(x: torch.Tensor, jitter: float, dropout: float) -> torch.Tensor:
-    if jitter > 0:
-        x = (x + torch.randn_like(x) * jitter).clamp_(0.0, 1.0)
-    if dropout > 0:
-        x = x.masked_fill(torch.rand(x.shape) < dropout, 0.0)
-    return x
 
 
 def drop_artist(ids: torch.Tensor, p: float) -> torch.Tensor:
@@ -336,9 +321,6 @@ def main() -> None:
     ap.add_argument("--hidden", type=int, default=defaults.hidden)
     ap.add_argument("--artist-dim", type=int, default=defaults.artist_dim)
     ap.add_argument("--dropout", type=float, default=defaults.dropout)
-    ap.add_argument("--no-highlevel", "--no-ab", dest="no_highlevel",
-                    action="store_true",
-                    help="drop the 71 high-level classifier dims, keep low-level and year")
     ap.add_argument("--no-artist", action="store_true")
     ap.add_argument("--no-year", action="store_true")
     ap.add_argument("--no-genre", action="store_true")
@@ -349,9 +331,9 @@ def main() -> None:
     ap.add_argument("--nhead", type=int, default=ModelConfig().nhead)
     ap.add_argument("--ff", type=int, default=ModelConfig().ff)
     ap.add_argument("--anchor-delta", action="store_true",
-                    help="feed candidate-minus-anchor deltas of the raw AB and "
-                         "lowlevel features to the head: the transition itself, "
-                         "rather than only two absolute descriptions")
+                    help="feed candidate-minus-anchor deltas of the raw lowlevel "
+                         "features to the head: the transition itself, rather than "
+                         "only two absolute descriptions")
     ap.add_argument("--null-context", action="store_true",
                     help="zero the pooled context: a context-free null test")
     ap.add_argument("--sources", nargs="*", default=None,
@@ -381,8 +363,6 @@ def main() -> None:
     ap.add_argument("--ctx-min", type=int, default=1,
                     help="shortest context a chopped row may keep")
     ap.add_argument("--ipw-beta", type=float, default=0.0)
-    ap.add_argument("--ab-jitter", type=float, default=0.0)
-    ap.add_argument("--ab-dropout", type=float, default=0.0)
     ap.add_argument("--artist-dropout", type=float, default=0.0)
     ap.add_argument("--artist-remap", action="store_true")
     ap.add_argument("--min-neg-cos", type=float, default=0.90,
@@ -484,9 +464,6 @@ def main() -> None:
             if args.artist_dropout > 0:
                 batch["ctx_artist"] = drop_artist(batch["ctx_artist"], args.artist_dropout)
                 batch["pos_artist"] = drop_artist(batch["pos_artist"], args.artist_dropout)
-            if args.ab_jitter > 0 or args.ab_dropout > 0:
-                batch["ctx_ab"] = augment_ab(batch["ctx_ab"], args.ab_jitter, args.ab_dropout)
-                batch["pos_ab"] = augment_ab(batch["pos_ab"], args.ab_jitter, args.ab_dropout)
             cmask = chop_mask(batch["ctx_len"], args.ctx_chop, args.ctx_min, config.N_CTX)
             neg = (build_artist_negs(batch, neg_sampler, neg_pool, index, args.device)
                    if neg_sampler is not None else None)
