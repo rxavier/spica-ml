@@ -45,7 +45,7 @@ and it removes the Gaia/SVM stage from the analyzer entirely.
 ```python
 from spica_ranker import SpicaRanker
 
-ranker = SpicaRanker.from_pretrained("rxavier/spica-ranker")
+ranker = SpicaRanker.from_pretrained("rxavier/spica-transitions-ranker")
 
 context = [{"lowlevel": [...], "year": 1998}, ...]  # oldest first
 candidates = [{"lowlevel": [...], "year": 2001}, ...]
@@ -66,7 +66,7 @@ only numpy and onnxruntime:
 ```python
 from onnx_runner import SpicaOnnx
 
-ranker = SpicaOnnx.from_pretrained("rxavier/spica-ranker")
+ranker = SpicaOnnx.from_pretrained("rxavier/spica-transitions-ranker")
 scores = ranker.score(context, candidates)
 ```
 

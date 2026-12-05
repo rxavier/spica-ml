@@ -6,7 +6,7 @@ Data-only pipeline for the Spica transition dataset.
 
 Processed datasets are published on Hugging Face:
 
-https://huggingface.co/datasets/rxavier/spica
+https://huggingface.co/datasets/rxavier/spica-transitions
 
 That repository is private. This GitHub repo contains **pipeline code**, not the
 processed Parquet artifacts.

@@ -22,7 +22,7 @@ Point `SPICA_WORK` somewhere with room for a few GB.
 
 ## Data
 
-Input is the published dataset (`rxavier/spica`): per row a context of up to six
+Input is the published dataset (`rxavier/spica-transitions`): per row a context of up to six
 tracks and the positive next track, plus `features/tracks.parquet` — the
 catalogue, one row per recording, carrying both AcousticBrainz levels (71
 high-level, 527 lowlevel) and the metadata.

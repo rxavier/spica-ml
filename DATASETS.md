@@ -1,7 +1,7 @@
 # Intermediate datasets
 
 Processed data lives on Hugging Face:
-https://huggingface.co/datasets/rxavier/spica
+https://huggingface.co/datasets/rxavier/spica-transitions
 
 This document describes how the intermediate files are produced.
 
