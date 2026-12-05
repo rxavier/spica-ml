@@ -16,7 +16,7 @@ processed Parquet artifacts.
 - `data/` — dataset builds
   - `common/` — AB fetch and flatten, MB index and ISRC resolution, paths
   - `transitions/` — the radio archive corpus (`sources/`, `build/`)
-  - `tags/` — the tag dataset (Spotify attributes, Jamendo expert labels)
+  - `tags/` — the tag dataset (Spotify attributes, joined by ISRC)
 - `train/` — models
   - `common/` — artist splits, metrics, the tabular students
   - `ranker/` — next-track ranker: preparation, training, evaluation, export

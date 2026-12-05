@@ -14,10 +14,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from data.tags.build_jamendo import flatten
 from train.common.nets import Reg, predict
 
-from .score_library import fetch
+from .ab import fetch, flatten
 
 
 def main() -> None:

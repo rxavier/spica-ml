@@ -1,23 +1,25 @@
 # Tag dataset
 
-Training table for the vibe taggers: recording MBID, the 377 AcousticBrainz
-low-level features, and semantic targets. Built without audio: labels are joined
-to MBIDs (by ISRC or artist+title), and the features come from the AcousticBrainz
-API by MBID.
+Training table for the Spotify-attribute student: recording MBID, the 377
+AcousticBrainz low-level features, and nine continuous Spotify attributes. Built
+without audio: the labels join by ISRC, the features come from the
+AcousticBrainz API by MBID.
 
-## Sources
+## Build
 
-| builder | labels | join | status |
-|---|---|---|---|
-| `build_spotify.py` | Spotify's valence, energy, danceability, instrumentalness, acousticness, speechiness, liveness, tempo, loudness | ISRC → MBID (`data/data/mb/isrc_map.parquet`) | **active**, 165,502 recordings |
-| `build_jamendo.py` | MTG-Jamendo three-annotator taxonomies (moods, danceability, voice/instrumental) | Jamendo track id → the AcousticBrainz feature dump | **active**, 11,563 tracks |
-| `build_msd.py` | MSD Last.fm folksonomy tags | name → MBID index | **dead end**, kept for the record |
+```sh
+uv run --project data python -m data.tags.build_spotify \
+    --embeat /media/tmp/spica/embeat --matched tables/matched_isrc.parquet \
+    --meta prep/meta.json --tracks data/data/output/tracks.parquet \
+    --out tables/spotify_tags.npz
+```
 
-`build_msd` produces 15k tagged recordings that train at chance (mean AUC .497,
-best single feature .53). The MSD Last.fm dataset documents song/track matching
-errors; the labels do not track the audio on the matched recordings.
+`build_spotify.py` joins `GD-Studio/embeat_45m_spotify_tracks` (45M rows / 9.5 GB,
+keyed by ISRC) to the MusicBrainz ISRC map, then attaches the 377 AB features.
+Targets: valence, energy, danceability, instrumentalness, acousticness,
+speechiness, liveness, tempo, loudness.
 
-## Spotify join, measured
+## Measured
 
 ```
 MBIDs with Spotify labels (embeat ∩ MB ISRC map)   4,043,263
@@ -25,8 +27,14 @@ MBIDs with Spotify labels (embeat ∩ MB ISRC map)   4,043,263
 AB lowlevel coverage of the uncached (sample)              27.6%
 ```
 
-`GD-Studio/embeat_45m_spotify_tracks` is 45M rows / 9.5 GB, keyed by ISRC. The
-targets are Spotify's own model outputs, not human annotations.
+## Rejected sources
+
+- **MSD Last.fm tags**: 505k tagged tracks, name-matched into the corpus, but the
+  labels train at chance (mean AUC .497; best single feature .53) and the dataset
+  documents song/track matching errors.
+- **MTG-Jamendo expert annotations**: real three-annotator labels, but a
+  royalty-free stock-music domain (73% instrumental) and relative, not absolute,
+  targets. Dropped once the Spotify join made absolute attributes available.
 
 ## Licence
 

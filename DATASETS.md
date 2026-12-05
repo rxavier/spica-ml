@@ -17,7 +17,7 @@ Deezer, while adding nothing to KEXP when trained on its own.
 data/
   common/          ab/  mb/  config.py      shared AB/MB enrichment
   transitions/     sources/  build/          the radio archive corpus
-  tags/            Spotify / Jamendo / MSD builders + axes
+  tags/            the Spotify-attribute builder
   data/            ab/  mb/  output/        local artifacts, git-ignored
 train/
   common/          artist splits, metrics, tabular students

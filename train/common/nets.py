@@ -1,25 +1,10 @@
-"""The two tabular students: a binary-axis classifier and a regressor."""
+"""The tabular regressor and its batched predictor."""
 
 from __future__ import annotations
 
 import numpy as np
 import torch
 from torch import nn
-
-
-class Net(nn.Module):
-    """Multi-label classifier over a fixed axis set."""
-
-    def __init__(self, d_in: int, d_out: int, hidden: int = 512, dropout: float = 0.2):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(d_in, hidden), nn.GELU(), nn.Dropout(dropout),
-            nn.Linear(hidden, hidden // 2), nn.GELU(), nn.Dropout(dropout),
-            nn.Linear(hidden // 2, d_out),
-        )
-
-    def forward(self, x):
-        return self.net(x)
 
 
 class Reg(nn.Module):

@@ -1,1 +1,1 @@
-"""Vibe tagger: labels from MSD Last.fm and MTG-Jamendo expert annotations."""
+"""Vibe tagger: a Spotify-attribute student over AcousticBrainz features."""
