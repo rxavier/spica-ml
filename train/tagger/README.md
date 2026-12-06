@@ -35,7 +35,6 @@ weak axes most (speechiness +.073, liveness +.052, instrumentalness +.048).
 |---|---|
 | hidden 1024 (0.92M params) | mean R² .678 — overfits |
 | hidden 2048 (3.1M params) | .672 — overfits more |
-| LightGBM, one model per target | .677 — tied with the MLP; better on tempo/danceability/loudness, worse on liveness/instrumentalness |
 
 Train loss falls from .431 to .289 while validation R² plateaus at .680 around
 epoch 30 and drifts down after 60. The ceiling is label noise, not capacity: a

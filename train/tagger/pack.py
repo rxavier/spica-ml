@@ -50,6 +50,7 @@ def main() -> None:
     }
     (out / "config.json").write_text(json.dumps(config, indent=1))
     shutil.copy(Path(__file__).parent / "spica_tagger.py", out / "spica_tagger.py")
+    shutil.copy(Path(__file__).parent / "numpy_tagger.py", out / "numpy_tagger.py")
 
     rows = ""
     if args.results:

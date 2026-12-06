@@ -37,6 +37,19 @@ out = tagger.score([{"features": [...377 raw values...]}])
 Feature order is `config.json:feature_columns`; standardisation and target scaling
 are in the same file, so the raw AcousticBrainz values are all you need.
 
+## Numpy
+
+`numpy_tagger.py` is the same forward pass with no torch: it reads
+`model.safetensors` directly. Spica uses this path so the analysis worker does not
+have to carry torch.
+
+```python
+from numpy_tagger import SpicaTagger
+
+tagger = SpicaTagger.load("rxavier/spica-tagger")
+out = tagger.score([{"features": [...]}])
+```
+
 ## Licence
 
 Features: CC0 (AcousticBrainz). Targets: Spotify-derived, not licensed for

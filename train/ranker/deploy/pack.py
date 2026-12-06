@@ -73,7 +73,7 @@ def main() -> None:
 
     here = Path(__file__).parent
     shutil.copy(here / "spica_ranker.py", out / "spica_ranker.py")
-    shutil.copy(here / "onnx_runner.py", out / "onnx_runner.py")
+    shutil.copy(here / "numpy_runner.py", out / "numpy_runner.py")
     shutil.copy(here / "README.md", out / "README.md")
     n = sum(v.numel() for v in state.values())
     print(f"wrote {out}: {len(state)} tensors, {n:,} parameters, "

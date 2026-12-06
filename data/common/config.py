@@ -24,4 +24,4 @@ LOWLEVEL_DIM = 527
 DATASET = DATA / "output"
 FEATURES = DATASET / "features"
 CONTEXT = DATASET / "context"
-DUMP_DIR = Path(os.environ.get("SPICA_DUMP_DIR", "/media/tmp/spica-transition-dumps"))
+DUMP_DIR = Path(os.environ.get("SPICA_DUMP_DIR", "/media/spica-cache/spica-transition-dumps"))

@@ -61,4 +61,4 @@ uv run --project data python -m data.transitions.build.build_features      # -> 
 uv run --project data python -m data.transitions.build.context_features    # -> data/data/output/context/
 ```
 
-Dumps default to `/media/tmp/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.
+Dumps default to `/media/spica-cache/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.

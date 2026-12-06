@@ -292,4 +292,4 @@ Upstream MB and AB tables, run once per dump:
 - `uv run --project data python -m data.common.ab.ab_lowlevel fetch`
 - `uv run --project data python -m data.common.ab.flatten_lowlevel`
 
-Dumps default to `/media/tmp/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.
+Dumps default to `/media/spica-cache/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.
