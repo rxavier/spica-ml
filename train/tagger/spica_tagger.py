@@ -1,0 +1,66 @@
+"""Spica tagger: 377 AcousticBrainz features -> nine Spotify audio attributes.
+
+Standalone inference, torch + safetensors only. Weights and preprocessing are in
+``config.json``; features are standardised here with the shipped mean/std.
+
+    tagger = SpicaTagger.from_pretrained("rxavier/spica-tagger")
+    out = tagger.score([{"features": [377 raw values]}, ...])
+    # out: [n_tracks, 9] in the order config["targets"]
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+from safetensors.torch import load_file
+from torch import nn
+
+
+class Net(nn.Module):
+    def __init__(self, d_in: int, d_out: int, hidden: int = 512, dropout: float = 0.2):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(d_in, hidden), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(hidden, hidden // 2), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(hidden // 2, d_out),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class SpicaTagger:
+    def __init__(self, config: dict, model: Net, device: str = "cpu"):
+        self.config = config
+        self.model = model.to(device).eval()
+        self.device = device
+        self.mean = torch.tensor(config["feature_mean"], dtype=torch.float32)
+        self.std = torch.tensor(config["feature_std"], dtype=torch.float32)
+        self.clip = float(config.get("clip", 10.0))
+        self.ym = torch.tensor(config["target_mean"], dtype=torch.float32)
+        self.ys = torch.tensor(config["target_std"], dtype=torch.float32)
+        self.targets = list(config["targets"])
+
+    @classmethod
+    def from_pretrained(cls, path: str | Path, device: str = "cpu") -> SpicaTagger:
+        path = Path(path)
+        if not path.exists():
+            from huggingface_hub import snapshot_download
+
+            path = Path(snapshot_download(repo_id=str(path)))
+        config = json.loads((path / "config.json").read_text())
+        cfg = config["model"]
+        model = Net(cfg["d_in"], cfg["d_out"], cfg["hidden"], cfg["dropout"])
+        model.load_state_dict(load_file(path / "model.safetensors"))
+        return cls(config, model, device=device)
+
+    @torch.no_grad()
+    def score(self, tracks: list[dict]) -> np.ndarray:
+        """Each track is {"features": [...377 raw...]}; returns [n, 9]."""
+        x = torch.tensor([t["features"] for t in tracks], dtype=torch.float32)
+        x = torch.clamp((x - self.mean) / self.std, -self.clip, self.clip).to(self.device)
+        y = self.model(x) * self.ys + self.ym
+        return y.cpu().numpy()

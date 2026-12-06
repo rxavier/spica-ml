@@ -30,6 +30,8 @@ def main() -> None:
     ap.add_argument("--embeat", required=True, help="directory with the parquet shards")
     ap.add_argument("--matched", required=True, help="mbid,isrc parquet")
     ap.add_argument("--ab", default="/media/spica-cache/ab")
+    ap.add_argument("--ab-extra", default=None,
+                    help="second lowlevel parquet (newly fetched MBIDs)")
     ap.add_argument("--meta", required=True)
     ap.add_argument("--tracks", required=True)
     ap.add_argument("--out", required=True)
@@ -81,9 +83,14 @@ def main() -> None:
     art = dict(zip(tr["mbid"].to_list(), tr["artist"].to_list()))
     artist = np.array([art.get(m, m) for m in mbids])
 
-    ll = (pl.scan_parquet(f"{args.ab}/lowlevel_numeric.parquet")
-          .filter(pl.col("mbid").is_in(mbids))
-          .select(["mbid"] + cols).collect())
+    parts = [(pl.scan_parquet(f"{args.ab}/lowlevel_numeric.parquet")
+              .filter(pl.col("mbid").is_in(mbids))
+              .select(["mbid"] + cols).collect())]
+    if args.ab_extra:
+        parts.append(pl.scan_parquet(args.ab_extra)
+                     .filter(pl.col("mbid").is_in(mbids))
+                     .select(["mbid"] + cols).collect())
+    ll = pl.concat(parts).unique(subset=["mbid"], keep="first")
     idx = {m: i for i, m in enumerate(ll["mbid"].to_list())}
     keep = [i for i, m in enumerate(mbids) if m in idx]
     mbids = [mbids[i] for i in keep]

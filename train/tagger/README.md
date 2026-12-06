@@ -12,17 +12,22 @@ track from its features and a matrix multiply does the rest.
 
 ## Held-out
 
+273,981 recordings, artist-grouped 80/10/10:
+
 ```
-energy           R² .870   r .933
-acousticness     R² .896   r .947
-danceability     R² .808   r .900
-loudness         R² .746   r .866
-valence          R² .726   r .852
-instrumentalness R² .665   r .816
-speechiness      R² .588   r .768
-liveness         R² .306   r .557   weak
-tempo            R² .231   r .481   weak (AB and Spotify estimate differently)
+energy           R² .887   r .942
+acousticness     R² .912   r .955
+danceability     R² .822   r .907
+loudness         R² .798   r .893
+valence          R² .746   r .864
+instrumentalness R² .713   r .844
+speechiness      R² .661   r .813
+liveness         R² .358   r .599   weak
+tempo            R² .233   r .483   weak (AB and Spotify estimate differently)
 ```
+
+At 165,502 recordings the mean R² was .648; doubling the AB coverage moved the
+weak axes most (speechiness +.073, liveness +.052, instrumentalness +.048).
 
 ## Scoring
 

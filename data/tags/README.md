@@ -23,7 +23,7 @@ speechiness, liveness, tempo, loudness.
 
 ```
 MBIDs with Spotify labels (embeat ∩ MB ISRC map)   4,043,263
-  already have AB lowlevel                            165,502  (4.1%)
+  already have AB lowlevel                            273,981  (6.8%)
 AB lowlevel coverage of the uncached (sample)              27.6%
 ```
 
