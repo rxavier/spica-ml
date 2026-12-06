@@ -39,25 +39,37 @@ def load_safetensors(path: str | Path) -> dict[str, np.ndarray]:
 
 
 def _erf(x: np.ndarray) -> np.ndarray:
-    """Abramowitz-Stegun 7.1.26, max error 5e-7."""
+    """erf(x / sqrt 2), Abramowitz-Stegun 7.1.26 (max error < 5e-7)."""
     a = np.abs(x)
+    a /= _SQRT2
     t = a * np.float32(0.3275911)
+    t += 1.0
     np.divide(1.0, t, out=t)
     y = t * np.float32(1.061405429)
     y -= np.float32(1.453152027)
+    y *= t
     y += np.float32(1.421413741)
+    y *= t
     y -= np.float32(0.284496736)
+    y *= t
     y += np.float32(0.254829592)
     y *= t
-    e = -a * a
+    e = a * a
+    np.negative(e, out=e)
     np.exp(e, out=e)
-    np.subtract(1.0, y * e, out=y)
+    y *= e
+    np.subtract(1.0, y, out=y)
     np.copysign(y, x, out=y)
     return y
 
 
 def _gelu(x: np.ndarray) -> np.ndarray:
-    return (x * np.float32(0.5) * (1.0 + _erf(x / _SQRT2))).astype(np.float32)
+    """Exact GELU: 0.5 x (1 + erf(x / sqrt 2))."""
+    y = _erf(x)
+    y += 1.0
+    y *= x
+    y *= 0.5
+    return y
 
 
 class SpicaTagger:
