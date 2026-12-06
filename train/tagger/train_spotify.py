@@ -43,6 +43,7 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=1024)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--dropout", type=float, default=0.2)
+    ap.add_argument("--hidden", type=int, default=512)
     ap.add_argument("--patience", type=int, default=25)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
@@ -59,12 +60,14 @@ def main() -> None:
     Yn = (Y - ym) / ys
     Xt = torch.from_numpy(X[tr]).to(args.device)
     Yt = torch.from_numpy(Yn[tr]).to(args.device)
-    model = Reg(X.shape[1], Y.shape[1], dropout=args.dropout).to(args.device)
+    model = Reg(X.shape[1], Y.shape[1], hidden=args.hidden,
+                dropout=args.dropout).to(args.device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-2)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    log = (out / "log.jsonl").open("a")
     best, stale, best_state = -1e9, 0, None
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -82,7 +85,11 @@ def main() -> None:
         pv = predict(model, X[va], args.device) * ys + ym
         m = metrics(Y[va], pv)
         r2 = float(np.nanmean([v["r2"] for v in m.values()]))
-        if epoch % 10 == 0 or epoch == 1:
+        log.write(json.dumps({"epoch": epoch, "train_loss": total / tr.sum(),
+                              "val_mean_r2": r2,
+                              "val": {t: m[i]["r2"] for i, t in enumerate(targets)}}) + "\n")
+        log.flush()
+        if epoch % 5 == 0 or epoch == 1:
             print(f"epoch {epoch:3d} loss {total / tr.sum():.4f} val mean R2 {r2:.3f}", flush=True)
         if r2 > best:
             best, stale = r2, 0
@@ -93,6 +100,7 @@ def main() -> None:
                 print(f"early stop at {epoch}, best val mean R2 {best:.3f}")
                 break
 
+    log.close()
     model.load_state_dict(best_state)
     pt = predict(model, X[te], args.device) * ys + ym
     m = metrics(Y[te], pt)
