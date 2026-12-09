@@ -67,13 +67,14 @@ def run(memory: str = "4GB", threads: int = 2) -> None:
     """)
 
     edges, weight, nodes = con.execute(f"""
-    SELECT count(*), sum(n), count(DISTINCT mbid) FROM (
-      SELECT mbid_a, mbid_b, n FROM read_parquet('{OUT}')
-      UNION ALL SELECT mbid_b, mbid_a, n FROM read_parquet('{OUT}')
-    ) t(mbid_a, mbid_b, n)
+    SELECT (SELECT count(*) FROM read_parquet('{OUT}')),
+           (SELECT sum(n) FROM read_parquet('{OUT}')),
+           (SELECT count(*) FROM (
+              SELECT mbid_a AS mbid FROM read_parquet('{OUT}')
+              UNION SELECT mbid_b FROM read_parquet('{OUT}')))
     """).fetchone()
-    print(f"edges {edges:,} distinct pairs ({weight:,} weighted) over {nodes:,} mbids "
-          f"-> {OUT}", flush=True)
+    print(f"edges {edges:,} distinct pairs ({weight:,} directed transitions) over "
+          f"{nodes:,} mbids -> {OUT}", flush=True)
 
 
 if __name__ == "__main__":
