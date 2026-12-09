@@ -111,6 +111,17 @@ from the training split) instead of the single historical positive: `hit@1 2.05%
   fingerprint artists (same-artist cosine .38 vs .02 random, artist retrieval top-1
   35%), so penalising repeats penalises similarity. The `--random-negs` control
   (.0635) shows the cost is the artist rule, not the extra candidates.
+- **ID-teacher distillation, stage 1 (December 2026): FAILED the transfer gate.**
+  A PPMI+SVD teacher over the full assembled graph (3.9M pairs, 425k nodes after a
+  degree floor, d=128) was distilled into the content encoder by embedding regression
+  on 269,642 catalogue tracks (256,065 train / 13,577 held-out, grouped by recording
+  mbid). Held-out cosine to the teacher plateaus at **0.340** (best 0.3404, epoch 54;
+  100 epochs, curve flat after), against a 0.4 gate. Acoustics explain about a third
+  of the teacher's structure; the rest is not predictable from the 377 low-level
+  scalars. Do not retry without new content features (Workstream B: key/HPCP/MFCC
+  vectors) or a cleaner teacher. For reference the teacher's own pooled-256
+  successor R@1 is .246 (optimistic: its edges include val sequences), against .148
+  for the released content model.
 - **Anchor delta** (`--anchor-delta`, candidate−anchor raw features): −0.0024,
   paired z = −3.32. The head already had the interaction.
 - **Cosine preselection** on AB features offers the true next track in the top 32
