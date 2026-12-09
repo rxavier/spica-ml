@@ -65,7 +65,7 @@ def build() -> None:
             print(f"  {written:,}/{total:,}", flush=True)
 
     for mbid, payload in con.execute(
-            "select mbid, payload from lowlevel where payload != '' order by mbid"):
+            "select mbid, payload from lowlevel where payload != ''"):
         try:
             batch.append((mbid, flatten(json.loads(payload))))
         except Exception:
