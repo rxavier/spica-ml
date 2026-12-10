@@ -12,15 +12,18 @@ Two vector blocks were built from the cache (`data/common/ab/lowlevel_vectors.py
   baseline — no gain, same as artist ids, genres and the high-level classifiers.
 - **Timbre block** (mfcc, gfcc, barkbands, erbbands, melbands means, 133 dims),
   two seeds, soft-label objective: **val R@1 .0853 / .0868 vs .0819 / .0832 / .0831**
-  for the 377 alone — a real +4% on the pooled metric. But on successor retrieval
-  over the whole catalogue (800 val rows, same protocol as the model card) it
-  collapses:
+  for the 377 alone — a real +4% on the pooled metric. But at library scale it is
+  worse, on the robust measures:
 
-  | | val R@1 | hit@1 | hit@10 | hit@32 | hit@100 |
-  |---|---:|---:|---:|---:|---:|
-  | 377 | .0819 | .0425 | .1013 | .1550 | .2562 |
-  | +timbre s0 | .0853 | .0163 | .0550 | .1150 | .1812 |
-  | +timbre s1 | .0868 | .0075 | .0387 | .0900 | .1663 |
+  | | val R@1 | median catalogue rank | hit@1k | p_better |
+  |---|---:|---:|---:|---:|
+  | 377 | .0819 | **24,410** | **.147** | **.847** |
+  | +timbre | .0853 | 29,772 | .107 | .827 |
+
+  (300 val rows, whole 403k catalogue, production filters.) The successor-eval
+  `hit@1` moves much further — .0425 → .0163 — but that statistic asks for rank 1
+  of 403k and is hypersensitive to near-ties, so treat the median rank / hit@1k /
+  p_better as the reliable statement: the block costs ~20–27% at library scale.
 
 So the block helps exactly the metric that samples candidates from the same
 source and hurts the deployed question. The plausible mechanism is that the
