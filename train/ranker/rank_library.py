@@ -97,7 +97,8 @@ def encode_catalogue(model, pool: PoolData, device: str, cache: Path) -> torch.T
         with torch.no_grad():
             emb[start:stop] = model.encode_tracks(
                 b["artist"].to(device), b["year"].to(device),
-                b["genre"].to(device), b["lowlevel"].to(device))
+                b["genre"].to(device), b["lowlevel"].to(device),
+                b.get("vectors").to(device) if "vectors" in b else None)
     np.save(cache, emb.cpu().numpy())
     info.write_text(json.dumps({"rows": len(pool), "d_model": d}))
     return emb

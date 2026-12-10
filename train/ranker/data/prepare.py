@@ -58,12 +58,12 @@ SPLIT_DIR = config.RAW / "context"
 SPLIT_FILES: dict[str, Path] = {}
 TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
 
-# AB low-level vector groups fed alongside the 377 scalars. THPCP is the
-# key-invariant harmonic profile: on 48 library tracks compared with local
-# Essentia extraction it agrees at mean cosine .963, while the key *string*
-# agrees only 73% of the time - so the profile is used and the key is not.
-VECTOR_PREFIXES = ("thpcp", "hpcp")
-VECTOR_DIMS = {"thpcp": 36, "hpcp": 36}
+# AB low-level vector groups fed alongside the 377 scalars. The harmonic block
+# (hpcp/thpcp) was tried first and gave nothing; these are the timbre/spectral
+# envelopes, which as raw cosine-to-context are 4-5x chance on their own (the
+# 377's own summaries are 1.7x), i.e. the strongest buried signal.
+VECTOR_PREFIXES = ("mfcc", "gfcc", "barkbands", "erbbands", "melbands")
+VECTOR_DIMS = {"mfcc": 13, "gfcc": 13, "barkbands": 27, "erbbands": 40, "melbands": 40}
 VECTOR_SOURCE = Path(os.environ.get(
     "SPICA_AB_VECTORS",
     Path(__file__).resolve().parents[3] / "data" / "data" / "ab" / "lowlevel_vectors.parquet"))

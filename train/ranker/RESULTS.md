@@ -1,5 +1,38 @@
 # Run leaderboard
 
+## AB vector blocks, December 2026: harmonic neutral, timbre harmful at library scale
+
+The scalar flattening keeps ~10 statistics per descriptor and drops every vector.
+Two vector blocks were built from the cache (`data/common/ab/lowlevel_vectors.py`,
+240 columns keyed by mbid) and added as a separate encoder input
+(`--use-vectors`, `pool/vectors.f32.npy` + per-split `ctx/pos_vectors`), so the
+377-dim scalar path stays byte-identical.
+
+- **Harmonic block** (hpcp.mean + thpcp, 72 dims): val R@1 .0827 vs .0839 one-hot
+  baseline — no gain, same as artist ids, genres and the high-level classifiers.
+- **Timbre block** (mfcc, gfcc, barkbands, erbbands, melbands means, 133 dims),
+  two seeds, soft-label objective: **val R@1 .0853 / .0868 vs .0819 / .0832 / .0831**
+  for the 377 alone — a real +4% on the pooled metric. But on successor retrieval
+  over the whole catalogue (800 val rows, same protocol as the model card) it
+  collapses:
+
+  | | val R@1 | hit@1 | hit@10 | hit@32 | hit@100 |
+  |---|---:|---:|---:|---:|---:|
+  | 377 | .0819 | .0425 | .1013 | .1550 | .2562 |
+  | +timbre s0 | .0853 | .0163 | .0550 | .1150 | .1812 |
+  | +timbre s1 | .0868 | .0075 | .0387 | .0900 | .1663 |
+
+So the block helps exactly the metric that samples candidates from the same
+source and hurts the deployed question. The plausible mechanism is that the
+timbre envelope fingerprints the *submission* (encoding, master, EQ) rather than
+the music: within a source those quirks are shared, across the catalogue they are
+noise. Not adopted.
+
+Lessons: (a) pooled-256 R@1 is not a sufficient selection metric for feature
+decisions — every feature ablation needs the library-scale successor check;
+(b) the buried vectors are not a free win just because they are orthogonal to the
+377 (hpcp was the most orthogonal block and did nothing).
+
 ## Soft multi-positive targets, December 2026: adopted
 
 The one-hot target says the row's historical next track is the only right answer,
