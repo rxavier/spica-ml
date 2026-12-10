@@ -70,6 +70,8 @@ class _Positives:
         self.year = features["year"].reshape(n, k, -1)
         self.genre = features["genre"].reshape(n, k, -1)
         self.lowlevel = features["lowlevel"].reshape(n, k, -1)
+        self.vectors = (features["vectors"].reshape(n, k, -1)
+                        if "vectors" in features else None)
 
 
 def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
@@ -103,20 +105,26 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
         genre = torch.cat([batch["pos_genre"].unsqueeze(1), cand.genre], dim=1).to(device)
         lowlevel = torch.cat([batch["pos_lowlevel"].unsqueeze(1), cand.lowlevel],
                              dim=1).to(device)
+        vectors = None
+        if cand.vectors is not None and "pos_vectors" in batch:
+            vectors = torch.cat([batch["pos_vectors"].unsqueeze(1), cand.vectors],
+                                dim=1).to(device)
+        ctx_vectors = batch["ctx_vectors"].to(device) if "ctx_vectors" in batch else None
         mask = _ctx_mask(batch["ctx_len"]).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
                 batch["ctx_artist"].to(device),
                 batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
                 batch["ctx_lowlevel"].to(device), mask,
+                ctx_vectors=ctx_vectors,
             )
             delta = None
             if getattr(model, "use_delta", False):
                 delta = model.anchor_delta(
                     batch["ctx_lowlevel"].to(device), mask, lowlevel)
             logits = model.score(
-                summary, model.encode_tracks(artist, year, genre, lowlevel), ctx, mask,
-                delta=delta,
+                summary, model.encode_tracks(artist, year, genre, lowlevel, vectors),
+                ctx, mask, delta=delta,
             )
         scores = logits.float().cpu().numpy()
         # A candidate that *is* the row's positive would tie with the truth.

@@ -158,6 +158,7 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
     for name in names:
         r = rank[name][keep]
         out["scores"][name] = {f"hit@{k}": float(np.mean(r < k)) for k in KS}
+    out["_rank_model"] = rank["model"]
     p = set_size[keep] / allowed[keep]
     out["scores"]["random"] = {f"hit@{k}": float(1 - np.mean((1 - p) ** k)) for k in KS}
     return out
@@ -178,6 +179,8 @@ def main() -> None:
     ap.add_argument("--rows", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--dump", action="store_true",
+                    help="save per-row ranks so two runs can be compared paired")
     args = ap.parse_args()
 
     run = Path(args.checkpoint).parent if args.checkpoint else config.RUNS / (args.run or "latest")
@@ -221,7 +224,10 @@ def main() -> None:
     print(f"{'':14s}" + "".join(f"{'hit@' + str(k):>9s}" for k in KS))
     for name, s in result["scores"].items():
         print(f"{name:14s}" + "".join(f"{s[f'hit@{k}']:9.4f}" for k in KS))
+    ranks = result.pop("_rank_model", None)
     (run / "successors.json").write_text(json.dumps(result, indent=1))
+    if args.dump and ranks is not None:
+        np.savez(run / "successor_ranks.npz", rows=rows, rank=np.asarray(ranks))
     print(f"\nwrote {run / 'successors.json'}")
 
 
