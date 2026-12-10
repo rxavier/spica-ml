@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -56,6 +57,16 @@ SPLIT_DIR = config.RAW / "context"
 # from here when it is set.
 SPLIT_FILES: dict[str, Path] = {}
 TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
+
+# AB low-level vector groups fed alongside the 377 scalars. THPCP is the
+# key-invariant harmonic profile: on 48 library tracks compared with local
+# Essentia extraction it agrees at mean cosine .963, while the key *string*
+# agrees only 73% of the time - so the profile is used and the key is not.
+VECTOR_PREFIXES = ("thpcp", "hpcp")
+VECTOR_DIMS = {"thpcp": 36, "hpcp": 36}
+VECTOR_SOURCE = Path(os.environ.get(
+    "SPICA_AB_VECTORS",
+    Path(__file__).resolve().parents[3] / "data" / "data" / "ab" / "lowlevel_vectors.parquet"))
 
 
 # ---------------------------------------------------------------- text helpers
@@ -307,6 +318,43 @@ def write_lowlevel(meta: dict, rows: int) -> None:
           f"{int(undefined.sum()):,} non-finite values filled", flush=True)
 
 
+def write_vectors(meta: dict, pool_ids: list[str]) -> None:
+    """AB vector groups per pool track, keyed through the source:mbid pool ids.
+
+    Kept in their own array rather than appended to the 377 lowlevel columns:
+    the released lowlevel contract stays byte-identical, each group can be
+    ablated, and the block is standardised on its own.
+    """
+    if not VECTOR_SOURCE.exists():
+        meta["vectors"] = {"columns": [], "missing": "source absent"}
+        print(f"  vectors: source absent ({VECTOR_SOURCE})", flush=True)
+        return
+    import polars as pl
+
+    cols = [f"{p}_{i:02d}" for p in VECTOR_PREFIXES for i in range(VECTOR_DIMS[p])]
+    mbids = [i.split(":", 1)[1] if ":" in i else i for i in pool_ids]
+    df = (pl.scan_parquet(VECTOR_SOURCE).select(["mbid", *cols])
+          .filter(pl.col("mbid").is_in(mbids)).collect())
+    by = {r[0]: r[1:] for r in df.iter_rows()}
+    out = np.zeros((len(mbids), len(cols)), dtype=np.float32)
+    have = np.zeros(len(mbids), dtype=bool)
+    for i, m in enumerate(mbids):
+        v = by.get(m)
+        if v is not None:
+            out[i] = v
+            have[i] = True
+    mean = out[have].mean(0)
+    std = out[have].std(0)
+    std[std < 1e-6] = 1.0
+    out = np.clip((out - mean) / std, -10.0, 10.0)
+    out[~have] = 0.0
+    np.save(config.PREP / "pool" / "vectors.f32.npy", out)
+    meta["vectors"] = {"columns": cols, "have": int(have.sum()),
+                       "mean": mean.tolist(), "std": std.tolist()}
+    print(f"  vectors: {len(cols)} dims, {int(have.sum()):,} of {len(mbids):,} tracks have one",
+          flush=True)
+
+
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:
     path = config.PREP / "pool"
     path.mkdir(parents=True, exist_ok=True)
@@ -372,6 +420,12 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         "pos_pool": mm("pos_pool.i32.npy", np.int32, (n,)),
         "source": mm("source.u8.npy", np.uint8, (n,)),
     }
+    vec_path = config.PREP / "pool" / "vectors.f32.npy"
+    pool_vectors = np.load(vec_path, mmap_mode="r") if vec_path.exists() else None
+    if pool_vectors is not None:
+        width = pool_vectors.shape[1]
+        arr["ctx_vectors"] = mm("ctx_vectors.f32.npy", np.float32, (n, config.N_CTX, width))
+        arr["pos_vectors"] = mm("pos_vectors.f32.npy", np.float32, (n, width))
     source_names = meta["pool"]["sources"]
     pos = 0
     started = time.time()
@@ -420,6 +474,9 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
             raise ValueError(f"{split}: ctx_len disagrees with ctx")
         arr["ctx_len"][sl] = ctx_len.astype(np.uint8)
         arr["ctx_pool"][sl] = np.maximum(ctx_pool, -1)
+        if pool_vectors is not None:
+            arr["ctx_vectors"][sl] = pool_vectors[np.maximum(ctx_pool, 0)]
+            arr["pos_vectors"][sl] = pool_vectors[np.maximum(pos_pool, 0)]
         arr["pos_ab"][sl] = pos_ab
         arr["pos_artist"][sl] = np.maximum(pos_artist, 0)
         arr["pos_year"][sl] = pos_year
@@ -490,9 +547,13 @@ def main() -> None:
         write_pool(meta, artists, genres, pool_ids)
         print(f"pool: {meta['pool']['rows']} tracks", flush=True)
         write_lowlevel(meta, meta['pool']['rows'])
+        write_vectors(meta, pool_ids)
     else:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
-        meta["pool"] = json.loads((config.PREP / "meta.json").read_text())["pool"]
+        old = json.loads((config.PREP / "meta.json").read_text())
+        meta["pool"] = old["pool"]
+        if "vectors" in old:
+            meta["vectors"] = old["vectors"]
 
     if args.unknown_year == "drop":
         for split in args.splits:

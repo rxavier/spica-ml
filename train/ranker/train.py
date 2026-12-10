@@ -46,13 +46,15 @@ def model_config(args) -> ModelConfig:
         use_context=not (getattr(args, "null_context", False)
                          or getattr(args, "no_context", False)),
         use_delta=getattr(args, "anchor_delta", False),
+        use_vectors=getattr(args, "use_vectors", False),
     )
 
 
 def build_model(args, meta: dict) -> Ranker:
     cfg = model_config(args)
     ll_dim = len(meta["lowlevel"]["columns"])
-    cfg = replace(cfg, lowlevel_dim=ll_dim, delta_dim=ll_dim)
+    vec_dim = len((meta.get("vectors") or {}).get("columns") or [])
+    cfg = replace(cfg, lowlevel_dim=ll_dim, delta_dim=ll_dim, vector_dim=vec_dim)
     return Ranker(cfg, meta["n_artists"], config.N_CTX)
 
 
@@ -126,13 +128,17 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     else:
         mask = (torch.arange(config.N_CTX, device=device)[None, :]
                 < batch["ctx_len"][:, None].to(device))
+    ctx_vec = batch["ctx_vectors"].to(device) if "ctx_vectors" in batch else None
+    pos_vec = batch["pos_vectors"].to(device) if "pos_vectors" in batch else None
     ctx, summary = model.encode_context(
         batch["ctx_artist"].to(device), batch["ctx_year"].to(device),
         batch["ctx_genre"].to(device), batch["ctx_lowlevel"].to(device), mask,
+        ctx_vectors=ctx_vec,
     )
     cand = model.encode_tracks(
         batch["pos_artist"].to(device), batch["pos_year"].to(device),
         batch["pos_genre"].to(device), batch["pos_lowlevel"].to(device),
+        pos_vec,
     )
     rows = cand.shape[0]
     delta = None
@@ -350,6 +356,8 @@ def main() -> None:
     ap.add_argument("--no-year", action="store_true")
     ap.add_argument("--no-genre", action="store_true")
     ap.add_argument("--no-lowlevel", action="store_true")
+    ap.add_argument("--use-vectors", action="store_true",
+                    help="add the AB vector block (THPCP/HPCP) as an encoder input")
     ap.add_argument("--context-transformer", action="store_true",
                     help="add the context transformer and candidate cross-attention")
     ap.add_argument("--layers", type=int, default=ModelConfig().layers)

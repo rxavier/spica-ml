@@ -79,6 +79,12 @@ class SplitData(Dataset):
         self.lowlevel = np.load(ll_path, mmap_mode="r")
         self.ll_mean = np.asarray(self.meta["lowlevel_mean"], dtype=np.float32)
         self.ll_std = np.asarray(self.meta["lowlevel_std"], dtype=np.float32)
+        # Optional AB vector block (THPCP/HPCP), written by prepare when the
+        # vectors source is available. Absent means the model runs without it.
+        vec_ctx = self.dir / "ctx_vectors.f32.npy"
+        vec_pos = self.dir / "pos_vectors.f32.npy"
+        self.ctx_vectors = np.load(vec_ctx, mmap_mode="r") if vec_ctx.exists() else None
+        self.pos_vectors = np.load(vec_pos, mmap_mode="r") if vec_pos.exists() else None
         # Cold-start runs map held-out artists to OOV in training as well.
         self.artist_remap = None
         if artist_remap:
@@ -118,6 +124,9 @@ class SplitData(Dataset):
             "pos_pool": torch.tensor(int(self.pos_pool[i]), dtype=torch.long),
             "anchor": torch.tensor(int(self.ctx_pool[i, max(n - 1, 0)]), dtype=torch.long),
             "source": torch.tensor(int(self.source[i]), dtype=torch.long),
+            **({"ctx_vectors": torch.from_numpy(np.array(self.ctx_vectors[i])),
+                "pos_vectors": torch.from_numpy(np.array([self.pos_vectors[i]]))[0]}
+               if self.ctx_vectors is not None else {}),
         }
 
 
@@ -135,6 +144,8 @@ class PoolData:
         self.year_std = float(self.meta["year_std"])
         ll_path = (prep or config.PREP) / "pool" / "lowlevel.f32.npy"
         self.lowlevel = np.load(ll_path, mmap_mode="r") if ll_path.exists() else None
+        vec_path = (prep or config.PREP) / "pool" / "vectors.f32.npy"
+        self.vectors = np.load(vec_path, mmap_mode="r") if vec_path.exists() else None
         self.ll_mean = np.asarray(self.meta["lowlevel_mean"], dtype=np.float32)
         self.ll_std = np.asarray(self.meta["lowlevel_std"], dtype=np.float32)
 
@@ -143,7 +154,7 @@ class PoolData:
 
     def batch(self, idx: np.ndarray) -> dict:
         year = year_features(self.year[idx], self.year_mean, self.year_std).numpy()
-        return {
+        out = {
             "ab": torch.from_numpy(np.array(self.ab[idx])),
             "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),
             "year": torch.from_numpy(year),
@@ -153,3 +164,7 @@ class PoolData:
                  - self.ll_mean) / self.ll_std, -10.0, 10.0
             )),
         }
+        if self.vectors is not None:
+            out["vectors"] = torch.from_numpy(
+                np.asarray(self.vectors[np.maximum(idx, 0)], dtype=np.float32))
+        return out

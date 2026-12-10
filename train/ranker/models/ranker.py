@@ -56,6 +56,7 @@ class Ranker(nn.Module):
         year: torch.Tensor,
         genre: torch.Tensor,
         lowlevel: torch.Tensor,
+        vectors: torch.Tensor | None = None,
     ) -> torch.Tensor:
         shape = list(lowlevel.shape[:-1])
         flat = self.encoder(
@@ -63,6 +64,7 @@ class Ranker(nn.Module):
             year.reshape(-1, year.shape[-1]),
             genre.reshape(-1, genre.shape[-1]),
             lowlevel.reshape(-1, lowlevel.shape[-1]),
+            None if vectors is None else vectors.reshape(-1, vectors.shape[-1]),
         )
         return flat.reshape(shape + [self.d_model])
 
@@ -73,13 +75,14 @@ class Ranker(nn.Module):
         ctx_genre: torch.Tensor,
         ctx_lowlevel: torch.Tensor,
         ctx_mask: torch.Tensor,
+        ctx_vectors: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Context tokens and their pooled summary.
 
         ``use_context=False`` zeroes it, which makes the score independent of the
         context — the null test that proves a metric is not measuring a prior.
         """
-        ctx = self.encode_tracks(ctx_artist, ctx_year, ctx_genre, ctx_lowlevel)
+        ctx = self.encode_tracks(ctx_artist, ctx_year, ctx_genre, ctx_lowlevel, ctx_vectors)
         if not self.use_context:
             zeros = torch.zeros(ctx.shape[0], ctx.shape[2], device=ctx.device, dtype=ctx.dtype)
             return ctx, zeros

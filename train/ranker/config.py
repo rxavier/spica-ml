@@ -106,6 +106,11 @@ class ModelConfig:
     use_genre: bool = True
     use_lowlevel: bool = True
     lowlevel_dim: int = LOWLEVEL_DIM  # overwritten from the prepared data
+    # AB vector groups (THPCP/HPCP) as their own input block, separate from the
+    # 377 lowlevel scalars: the harmonic profile reproduces locally where the
+    # key string does not (see prepare.write_vectors).
+    use_vectors: bool = False
+    vector_dim: int = 0  # overwritten from the prepared data
     use_context: bool = True  # False zeroes the summary: the null test
     # Feed the candidate-minus-anchor delta of the raw features (AB + lowlevel) to
     # the head. The encoder stays context-free so the catalogue can be precomputed;
