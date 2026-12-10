@@ -119,7 +119,8 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
                     index: tuple[np.ndarray, int] | None = None,
                     min_cos: float = 0.0,
                     ctx_mask: torch.Tensor | None = None,
-                    neg: dict | None = None) -> torch.Tensor:
+                    neg: dict | None = None,
+                    soft: float = 0.0) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
     if ctx_mask is not None:
         mask = ctx_mask.to(device)
     else:
@@ -143,8 +144,10 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
         )
     logits = model.score(summary, cand.unsqueeze(0).expand(rows, rows, -1), ctx, mask,
                          delta=delta)
+    # With soft targets the recorded successors are answers, not false negatives,
+    # so they stay in the logits: the successor index only builds the target.
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
-                           device, index, min_cos, ctx_mask=mask)
+                           device, None if soft > 0 else index, min_cos, ctx_mask=mask)
     logits = logits.masked_fill(~keep, float("-inf"))
     if neg is not None:
         k = neg["ids"].shape[1]
@@ -163,6 +166,27 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
         extra_logits = model.score(summary, extra, ctx, mask, delta=extra_delta)
         logits = torch.cat([logits, extra_logits.masked_fill(~neg["keep"].to(device),
                                                              float("-inf"))], dim=1)
+    if soft > 0:
+        # Multi-positive target: the row's own positive plus every recorded
+        # successor of its anchor present in the batch, each with weight ``soft``.
+        idx = torch.arange(rows, device=device)
+        q = torch.zeros((rows, rows), device=device)
+        q[idx, idx] = 1.0
+        if index is not None:
+            keys, n_pool = index
+            a = batch["anchor"].numpy().astype(np.int64)
+            c = batch["pos_pool"].numpy().astype(np.int64)
+            probe = a[:, None] * n_pool + c[None, :]
+            j = np.clip(np.searchsorted(keys, probe), 0, len(keys) - 1)
+            found = torch.from_numpy(keys[j] == probe).to(device)
+            q = torch.where(found & (idx[None, :] != idx[:, None]),
+                            torch.full_like(q, soft), q)
+        q = q * keep
+        q = q / q.sum(1, keepdim=True).clamp(min=1e-9)
+        if logits.shape[1] > rows:
+            q = torch.cat([q, torch.zeros((rows, logits.shape[1] - rows),
+                                         device=device)], dim=1)
+        return logits, q
     return logits
 
 
@@ -311,6 +335,7 @@ def inverse_propensity(data: SplitData, beta: float) -> np.ndarray | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", default="main")
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--epochs", type=int, default=10)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--lr", type=float, default=3e-4)
@@ -367,6 +392,9 @@ def main() -> None:
     ap.add_argument("--artist-remap", action="store_true")
     ap.add_argument("--min-neg-cos", type=float, default=0.90,
                     help="drop candidates this close to the context or anchor")
+    ap.add_argument("--soft-successors", type=float, default=0.0,
+                    help="spread target mass over the anchor's recorded successors: "
+                         "weight of each non-positive successor (0 = one-hot)")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--patience", type=int, default=3)
     ap.add_argument("--select", choices=["loss", "r@1", "ndcg@10"], default="r@1",
@@ -384,7 +412,7 @@ def main() -> None:
     (run / "args.json").write_text(json.dumps(vars(args), indent=1))
     meta = load_meta()
 
-    torch.manual_seed(0)
+    torch.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = True
     model = build_model(args, meta).to(args.device)
     print(f"parameters: {sum(p.numel() for p in model.parameters()):,}", flush=True)
@@ -468,10 +496,18 @@ def main() -> None:
             neg = (build_artist_negs(batch, neg_sampler, neg_pool, index, args.device)
                    if neg_sampler is not None else None)
             logits = forward_inbatch(model, batch, args.device, index, args.min_neg_cos,
-                                     ctx_mask=cmask, neg=neg)
-            loss = torch.nn.functional.cross_entropy(
-                logits.float(), torch.arange(logits.shape[0], device=logits.device)
-            )
+                                     ctx_mask=cmask, neg=neg,
+                                     soft=args.soft_successors)
+            if args.soft_successors > 0:
+                logits, target = logits
+                # -inf would make 0 * -inf NaN on masked columns; a large finite
+                # floor is identical after softmax.
+                safe = logits.masked_fill(~torch.isfinite(logits), -1e4)
+                loss = -(target * torch.log_softmax(safe.float(), dim=1)).sum(1).mean()
+            else:
+                loss = torch.nn.functional.cross_entropy(
+                    logits.float(), torch.arange(logits.shape[0], device=logits.device)
+                )
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

@@ -1,5 +1,32 @@
 # Run leaderboard
 
+## Soft multi-positive targets, December 2026: adopted
+
+The one-hot target says the row's historical next track is the only right answer,
+but the corpus usually records several continuations per anchor (median ~11).
+`--soft-successors w` puts weight 1 on the row's positive and `w` on every
+recorded successor of its anchor that is in the batch, renormalised per row: the
+other real continuations stop being negative labels.
+
+Matched runs on `prep_v9`, `lr 4e-4`, 20 epochs, patience 3, d=256 transformer, no
+artist/genre, seeds 0/1/2:
+
+| arm | val R@1 (mean) | hit@1 | hit@10 | hit@32 | hit@100 |
+|---|---:|---:|---:|---:|---:|
+| one-hot | **.0836** | .0291 | .0887 | .1571 | .2375 |
+| soft (w=1.0) | .0827 | **.0387** | **.1021** | .1625 | **.2541** |
+
+Paired on identical rows (seed 0 vs seed 0, 800 rows, McNemar exact): hit@1
+.0262 → .0425, 16 wins / 3 losses, **p = .0044**; hit@100 .2338 → .2562,
+p = .039; hit@10 and hit@32 unchanged (p = .36/.46). So the gain is in putting a
+recorded continuation at the very top — the deployed question — not in widening
+the candidate set. Exact-match R@1 is unchanged (the seed-0 deficit was noise:
+seeds 1 and 2 scored .0832 and .0831).
+
+Caveats: 800 val rows, one seed pair in the paired test, and the baseline's own
+seed spread is ±.004 on hit@1, so treat +33% as the mean over three seeds rather
+than a precise constant.
+
 ## Expanded corpus: `runs_v9`, December 2026
 
 `prep_v9`: **403,219 recordings**, 599,485 train / 169,670 val / 84,043 test, eight
