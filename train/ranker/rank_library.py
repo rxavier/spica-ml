@@ -120,11 +120,14 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
         mask = (torch.arange(config.N_CTX, device=device)[None, :]
                 < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None])
         with torch.no_grad():
+            ctx_vec = (torch.stack([x["ctx_vectors"] for x in items]).to(device)
+                       if "ctx_vectors" in items[0] else None)
             ctx, summary = model.encode_context(
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),
-                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask)
+                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask,
+                ctx_vectors=ctx_vec)
 
             def score(cand, _s=summary, _c=ctx, _m=mask):
                 return model.score(_s, cand, _c, _m).float()

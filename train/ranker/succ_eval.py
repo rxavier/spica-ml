@@ -100,11 +100,14 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
         sets = [succ_of(i) for i in sel]
         set_size[start:start + b] = [len(s) for s in sets]
         with torch.no_grad():
+            ctx_vec = (torch.stack([x["ctx_vectors"] for x in items]).to(device)
+                       if "ctx_vectors" in items[0] else None)
             ctx_t, summary = model.encode_context(
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),
-                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask)
+                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask,
+                ctx_vectors=ctx_vec)
 
             def score(cand, _s=summary, _c=ctx_t, _m=mask):
                 return model.score(_s, cand, _c, _m).float()

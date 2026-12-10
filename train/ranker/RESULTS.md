@@ -1,6 +1,6 @@
 # Run leaderboard
 
-## AB vector blocks, December 2026: harmonic neutral, timbre harmful at library scale
+## AB vector blocks, December 2026: harmonic neutral, timbre a small win
 
 The scalar flattening keeps ~10 statistics per descriptor and drops every vector.
 Two vector blocks were built from the cache (`data/common/ab/lowlevel_vectors.py`,
@@ -11,30 +11,39 @@ Two vector blocks were built from the cache (`data/common/ab/lowlevel_vectors.py
 - **Harmonic block** (hpcp.mean + thpcp, 72 dims): val R@1 .0827 vs .0839 one-hot
   baseline — no gain, same as artist ids, genres and the high-level classifiers.
 - **Timbre block** (mfcc, gfcc, barkbands, erbbands, melbands means, 133 dims),
-  two seeds, soft-label objective: **val R@1 .0853 / .0868 vs .0819 / .0832 / .0831**
-  for the 377 alone — a real +4% on the pooled metric. But at library scale it is
-  worse, on the robust measures:
+  soft-label objective, two seeds:
 
-  | | val R@1 | median catalogue rank | hit@1k | p_better |
-  |---|---:|---:|---:|---:|
-  | 377 | .0819 | **24,410** | **.147** | **.847** |
-  | +timbre | .0853 | 29,772 | .107 | .827 |
+  | | val R@1 | hit@1 | hit@10 | hit@32 | hit@100 | median catalogue rank | p_better |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | 377 | .0819 | .0325 | .1013 | .1537 | .2562 | 24,410 | .847 |
+  | +timbre s0 | .0853 | .0413 | .1313 | .1825 | .2750 | 23,644 | .847 |
+  | +timbre s1 | .0868 | .0387 | .1013 | .1700 | .2850 | 21,845 | .859 |
 
-  (300 val rows, whole 403k catalogue, production filters.) The successor-eval
-  `hit@1` moves much further — .0425 → .0163 — but that statistic asks for rank 1
-  of 403k and is hypersensitive to near-ties, so treat the median rank / hit@1k /
-  p_better as the reliable statement: the block costs ~20–27% at library scale.
+  All six rows above are on the same rows, same device, same code. Small but
+  consistent: +4% val R@1, better hit@32/100 and median rank on both seeds,
+  `p_better` unchanged to slightly better.
 
-So the block helps exactly the metric that samples candidates from the same
-source and hurts the deployed question. The plausible mechanism is that the
-timbre envelope fingerprints the *submission* (encoding, master, EQ) rather than
-the music: within a source those quirks are shared, across the catalogue they are
-noise. Not adopted.
+**Retracted claim (same day).** An earlier version of this entry reported the
+timbre block as "wrecking library-scale ranking" (hit@1 .0425 → .0163). That was
+a bug, not a result: `succ_eval` and `rank_library` encoded the *context* without
+the vector block while encoding candidates with it, so vector models were scored
+as "zero context vs real candidates". `encode_catalogue` had been patched alone,
+which created the asymmetry. The encoder also silently zero-filled a missing
+block, turning the bug into a number instead of an error. Both are fixed
+(`ctx_vectors` in both scripts, and the encoder now raises).
 
-Lessons: (a) pooled-256 R@1 is not a sufficient selection metric for feature
-decisions — every feature ablation needs the library-scale successor check;
-(b) the buried vectors are not a free win just because they are orthogonal to the
-377 (hpcp was the most orthogonal block and did nothing).
+Two lessons kept: pooled-256 R@1 is not sufficient on its own (it can move
+opposite to library metrics), and at 403k candidates `hit@1` is near-tie
+sensitive — CPU vs CUDA moved the 377's hit@1 from .0425 to .0325 — so compare
+hit@10/32/100 and median rank, and always evaluate all checkpoints on one device
+with fresh catalogue caches.
+
+**Still open from the review:** `rank_library` counts context tracks as
+competitors *and* double-counts them, and scores padding slots (padding is stored
+as pool id 0, not -1); ties count for the model in `succ_eval`/`rank_library` but
+against it in `eval.py`; `eval.py` does not dedupe a recording across sources
+while `rank_library` does; `export.py` cannot export a vector checkpoint with its
+block. These affect absolute values, not the ordering above.
 
 ## Soft multi-positive targets, December 2026: adopted
 

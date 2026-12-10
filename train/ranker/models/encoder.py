@@ -67,7 +67,9 @@ class TrackEncoder(nn.Module):
             parts.append(self.lowlevel_net(lowlevel))
         if self.use_vectors:
             if vectors is None:
-                vectors = lowlevel.new_zeros((*lowlevel.shape[:-1], self.vectors_dim))
+                raise ValueError(
+                    "this encoder was trained with a vector block but no vectors were "
+                    "passed: refusing to score with a zeroed block")
             parts.append(self.vectors_net(vectors))
         if self.use_artist:
             parts.append(self.artist_net(self.artist_emb(artist)))
