@@ -63,7 +63,8 @@ pos_artist, pos_title, pos_year, pos_genres
 - `ctx` — list of up to 6 × 71 floats, oldest first
 - `pos` — 71 floats
 - `ctx_ids`, `ctx_len`, and the metadata lists match `ctx`
-- `source` — `kexp`, `deezer`, `bbc6`, `bbc1`, `bbc2`, `wxyc`, `abc`, `nts`
+- `source` — `kexp`, `deezer`, `bbc6`, `bbc1`, `bbc2`, `bbc1xtra`, `bbcasian`,
+  `wxyc`, `abc`, `nts`, `wmbr`
 - `ctx_ids` entries and `pos_id` are catalogue ids: `<source>:<mbid>`
 
 The catalogue has one row per recording. Besides the same metadata fields
@@ -83,12 +84,13 @@ optional and may be an empty list. There is no album field on the context rows.
 ## How it was assembled
 
 1. **Sequences.** KEXP play-by-play from its public API, Deezer editorial
-   playlists, BBC Radio 1 / 6 Music / Radio 2 programme tracklists (the ordered
-   `segments.json` timeline, keeping only consecutive music segments within
-   120 s of each other), WXYC playlists, ABC Triple J plays, and NTS shows
-   (1,833 shows, 76,048 episodes, tracklists with the offset into the mix).
-   Consecutive plays are kept only within a session — a gap of more than
-   15 minutes starts a new sequence.
+   playlists, BBC Radio 1 / 2 / 6 Music / 1Xtra / Asian Network programme
+   tracklists (the ordered `segments.json` timeline, keeping only consecutive
+   music segments within 120 s of each other), WXYC playlists, ABC Triple J
+   plays, NTS shows (1,833 shows, 76,048 episodes, tracklists with the offset
+   into the mix), and WMBR freeform playlists (TrackBlaster, 1984 onward, with
+   per-play timestamps from about 2000). Consecutive plays are kept only within
+   a session — a gap outside the source's window starts a new sequence.
 2. **Identity.** Each source track is resolved to a MusicBrainz recording:
    existing MBID first, then release-group plus title, then exact normalised
    artist and title.
@@ -114,12 +116,13 @@ optional and may be an empty list. There is no album field on the context rows.
 8. **Split.** `crc32("<source>|<sequence>") % 10` over whole sequences: `< 7`
    train, `< 9` validation, else test. No sequence straddles two splits.
 
-Two sources were deliberately excluded:
+One source was deliberately excluded:
 
 - **89.3 The Current** — a tight rotation (28k distinct tracks over 800k plays,
   270 artists covering half of them). Including it cost 22% on KEXP and 42% on
   Deezer in evaluation, and its own rows mostly measure re-identification.
-- **ListenBrainz, NTS, WFMU** — not used.
+
+ListenBrainz and WFMU were also considered but not used.
 
 ## Using it
 

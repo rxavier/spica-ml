@@ -30,8 +30,11 @@ from . import bbc_store
 
 UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
 BASE = "https://www.bbc.co.uk"
-# Spotify-style station pids; 6 Music is the one with an indie/alternative remit.
-STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v"}
+# Station pids. 6 Music is the indie/alternative station; 1Xtra carries
+# hip-hop/R&B and the Asian Network carries South Asian music, which the rest
+# of the corpus barely represents.
+STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v",
+            "bbc1xtra": "p00fzl64", "bbcasian": "p00fzl68"}
 CONCURRENCY = 12
 PID = re.compile(r"/programmes/([a-z0-9]{7,10})")
 

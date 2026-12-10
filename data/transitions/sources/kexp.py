@@ -122,3 +122,18 @@ async def fetch(start: int, end: int, concurrency: int) -> None:
                 flush=True,
             )
     conn.close()
+
+
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Fetch KEXP plays into SQLite.")
+    ap.add_argument("--start", type=int, default=0, help="first play-row offset")
+    ap.add_argument("--end", type=int, required=True, help="last play-row offset (inclusive)")
+    ap.add_argument("--concurrency", type=int, default=CONCURRENCY)
+    args = ap.parse_args()
+    asyncio.run(fetch(args.start, args.end, args.concurrency))
+
+
+if __name__ == "__main__":
+    main()

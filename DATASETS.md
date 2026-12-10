@@ -6,7 +6,9 @@ https://huggingface.co/datasets/rxavier/spica-transitions
 This document describes how the intermediate files are produced.
 
 Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
-Radio 1, Radio 2), **WXYC** (Chapel Hill college radio) and **ABC Triple J**. The Current is not part
+Radio 1, Radio 2, 1Xtra, Asian Network), **WXYC** (Chapel Hill college radio),
+**ABC Triple J**, **NTS** (DJ shows with offset-timestamped tracklists) and
+**WMBR** (MIT freeform). The Current is not part
 of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
 artists covering half of them) and including it cost 22% on KEXP and 42% on
 Deezer, while adding nothing to KEXP when trained on its own.
@@ -37,6 +39,7 @@ MB core + derived dumps
 AcousticBrainz API/data
         -> source/ab/
         -> source/bbc/         ordered programme tracklists (segments.json)
+        -> source/wmbr/        freeform show playlists (TrackBlaster HTML)
         -> output/             assembled: source-keyed tracks, years, MBIDs
         -> output/features/    joined with both AB levels; plays collapsed to recordings
         -> output/context/     context/positive rows, split 70/20/10
@@ -147,19 +150,33 @@ previous one joined with more data:
 ### `source/bbc/plays.parquet`
 
 - Producer: `sources.bbc fetch` then `sources.bbc build`
-- Input: daily schedules for 6 Music / Radio 1 / Radio 2 -> programme pids ->
-  `/programmes/<pid>/segments.json`
-- Output: 4,054,847 music segments over 155,435 programmes, 2010-2022
-  (bbc6 1,318,257 · bbc1 1,576,532 · bbc2 1,160,058)
+- Input: daily schedules for 6 Music / Radio 1 / Radio 2 / 1Xtra / Asian Network
+  -> programme pids -> `/programmes/<pid>/segments.json`
+- Output: 4,054,847 music segments over 155,435 programmes, 2010-2022 for the
+  original three stations (bbc6 1,318,257 · bbc1 1,576,532 · bbc2 1,160,058);
+  1Xtra and Asian Network use the same route, and the fetch defaults stop at 2022
 - Ordered by `version_offset` (seconds into the broadcast); `duration` and
   `gap_next` are kept, because a large gap means an unlisted track played between
 - Cached verbatim in `bbc/bbc.sqlite` (schedules by date, segments by pid)
+
+### `source/wmbr/plays.parquet`
+
+- Producer: `sources.wmbr fetch` then `sources.wmbr build`
+- Input: `track-blaster.com/wmbr/` index (100 playlists per page, 613 pages
+  advertised, 1984 -> present) and one HTML page per show episode
+- Output: one show episode per sequence; rows are already in play order
+- From roughly 2000 each row carries an absolute `fulltime`, so `gap_next` is
+  the interval between consecutive *starts*; older shows have no timestamps and
+  get gap 0, preserving the order
+- `Misc` tags are kept: `BED` rows (track under DJ talk) are dropped, the WXYC
+  `entry_type` equivalent. No ISRC or MBID; resolution is the artist/title join
+- Cached verbatim in `wmbr/wmbr.sqlite` (index pages, playlists)
 
 ### `source/wxyc/plays.parquet`
 
 - Producer: `sources.wxyc fetch` then `sources.wxyc build`
 - Input: `api.wxyc.org/flowsheet/range`, 7-day windows (the API caps at 8)
-- Output: 1,148,883 plays over 40,398 shows, 2010-2022
+- Output: 1,676,461 plays over 57,273 shows, 2004-2023
 - Ordered by `play_order` within a `show_id`; `entry_type` filters out talk
 - No durations, so `gap_next` is the interval between consecutive *starts*
 
@@ -167,7 +184,7 @@ previous one joined with more data:
 
 - Producer: `sources.abc fetch` then `sources.abc build`
 - Input: `music.abcradio.net.au/api/v1/plays/search.json`, paged 100 at a time
-- Output: 528,210 plays over 1,910 days (2015–2019 complete, 2020–21 partial)
+- Output: 885,236 plays over 3,154 days, 2014–2022
 - Ordered by `played_time`; no programme grouping, so a day is the unit and the
   merge splits it where the silence between tracks exceeds two minutes
 - Titles are dedecorated: `Song [Ft. Someone]` keeps its recording identity
@@ -294,6 +311,12 @@ uv run --project data python -m data.transitions.build.context_features    # -> 
 `merge_bbc` is separate because `build_dataset` reads the KEXP SQLite and the
 Deezer export, and both are gone; it appends BBC to the assembled tables instead.
 A programming run breaks wherever `gap_next` is missing or outside [-2, 120]s.
+
+The sources themselves are fetched with per-module CLIs, each resuming from its
+SQLite cache: `python -m data.transitions.sources.kexp --end <play offset>` and
+`python -m data.transitions.sources.deezer` for the two API sources, and the
+`fetch` / `build` / `compact` steps of `sources.bbc`, `sources.wxyc`,
+`sources.abc` and `sources.nts`.
 
 Upstream MB and AB tables, run once per dump:
 

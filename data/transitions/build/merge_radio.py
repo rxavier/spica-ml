@@ -1,4 +1,4 @@
-"""Append the radio sources (BBC, WXYC) to the assembled dataset.
+"""Append the radio sources (BBC, WXYC, ABC, NTS, WMBR, Cadence) to the assembled dataset.
 
 `build_dataset` reads the KEXP SQLite and the Deezer export, and those sources
 were deleted once the dataset was assembled, so radio joins at this stage
@@ -12,6 +12,7 @@ the station's window:
 
     bbc*   [-2, 120] s   silence between the end of one track and the next start
     wxyc   [0, 480] s    interval between starts (the API has no durations)
+    wmbr   [0, 1800] s   interval between starts; long prog/psych tracks are normal
 
 Idempotent: any existing radio rows are dropped before appending.
 """
@@ -25,9 +26,16 @@ from data.common.helpers import genres_for, k
 
 OUT = config.DATASET
 GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120),
-       "wxyc": (0, 480), "abc": (-2, 120), "nts": (-120, 300)}
+       "bbc1xtra": (-2, 120), "bbcasian": (-2, 120),
+       "wxyc": (0, 480), "abc": (-2, 120), "nts": (-120, 300),
+       # WMBR has no durations: gap is start-to-start and long prog/psych
+       # tracks are normal, so the window is wider than WXYC's.
+       "wmbr": (0, 1800),
+       # Cadence reports start and end per song, so the gap is BBC-style silence.
+       "wbgo": (-2, 120), "jazz24": (-2, 120), "kutx": (-2, 120), "wyep": (-2, 120)}
 PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet",
-         config.ABC_DIR / "plays.parquet", config.DATA / "nts" / "plays.parquet"]
+         config.ABC_DIR / "plays.parquet", config.DATA / "nts" / "plays.parquet",
+         config.WMBR_DIR / "plays.parquet", config.CADENCE_DIR / "plays.parquet"]
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:

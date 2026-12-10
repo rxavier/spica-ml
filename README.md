@@ -28,9 +28,10 @@ Modules are run from the repository root as `data.*` and `train.*` packages.
 Intermediate datasets and their producers: [`DATASETS.md`](DATASETS.md).
 Training results and the run leaderboard: [`train/ranker/RESULTS.md`](train/ranker/RESULTS.md).
 
-Sources in the dataset are **KEXP** and **Deezer editorial playlists**. The Current
-was dropped: it is a tight rotation whose inclusion cost 22% on KEXP and 42% on
-Deezer in evaluation.
+Sources in the dataset are **KEXP**, **Deezer editorial playlists**, **BBC Radio
+1 / 2 / 6 Music / 1Xtra / Asian Network**, **WXYC**, **ABC Triple J**, **NTS** and
+**WMBR**. The Current was dropped: it is a tight rotation whose inclusion cost
+22% on KEXP and 42% on Deezer in evaluation.
 
 ## Environments
 
