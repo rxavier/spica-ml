@@ -82,6 +82,10 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
     ctx_artist = np.asarray(data.ctx_artist)
     ctx_len = np.asarray(data.ctx_len)
     ctx_pool = np.asarray(data.ctx_pool)
+    ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
+    mbid_of = np.array([i.split(":", 1)[1] if ":" in i else i for i in ids])
+    codes = {m: k for k, m in enumerate(sorted(set(mbid_of)))}
+    pool_code = np.array([codes[m] for m in mbid_of], dtype=np.int64)
     anchor = ctx_pool[rows, np.maximum(ctx_len[rows] - 1, 0)]
     anchor_vec = {k: torch.from_numpy(v[anchor]).to(device) for k, v in spaces.items()}
     n_pool = emb.shape[0]
@@ -128,17 +132,31 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
 
             heard = torch.from_numpy(ctx_artist[sel].astype(np.int64)).to(device)
             heard = torch.where(mask, heard, torch.full_like(heard, -1))
+            # The catalogue is keyed per source: the same recording under another
+            # source is the same answer, not a competitor.
+            heard_mbid = np.full((b, config.N_CTX), -1, dtype=np.int64)
+            for j in range(config.N_CTX):
+                live = np.asarray(ctx_len[sel]) > j
+                ids_j = np.asarray(ctx_pool[sel, j])
+                heard_mbid[live, j] = pool_code[np.maximum(ids_j[live], 0)]
+            own_mbid = pool_code[np.asarray(data.pos_pool)[sel]]
             better = {n: torch.zeros(b, device=device) for n in names}
             for lo in range(0, n_pool, chunk):
                 hi = min(lo + chunk, n_pool)
                 p_artist = torch.from_numpy(pool_artist[lo:hi].astype(np.int64)).to(device)
                 blocked = torch.zeros((b, hi - lo), dtype=torch.bool, device=device)
+                p_code = torch.from_numpy(pool_code[lo:hi]).to(device)
+                blocked |= p_code[None, :] == torch.from_numpy(own_mbid).to(device)[:, None]
+                hm = torch.from_numpy(heard_mbid).to(device)
                 for slot in range(heard.shape[1]):
                     blocked |= p_artist[None, :] == heard[:, slot][:, None]
+                    blocked |= p_code[None, :] == hm[:, slot][:, None]
                 allowed[start:start + b] += (~blocked).sum(1).cpu().numpy()
 
                 lg = score(emb[lo:hi].unsqueeze(0).expand(b, -1, -1))
                 bm = torch.from_numpy(best["model"]).to(device)
+                # rank = number of candidates strictly above the best successor,
+                # so rank 0 (hit@1) is reachable; ties favour the model.
                 better["model"] += ((lg > bm[:, None]) & ~blocked).sum(1)
                 del lg
                 for name, space in space_t.items():

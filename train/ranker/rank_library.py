@@ -50,16 +50,22 @@ def r1_at(k: int, rank: int, pool: int) -> float:
     return float(np.exp(np.log1p(-better / (pool - 1 - j)).sum()))
 
 
-def library_metrics(ranks: np.ndarray, pool: int) -> dict:
-    """Retriever scores at catalogue scale."""
+def library_metrics(ranks: np.ndarray, pool) -> dict:
+    """Retriever scores at catalogue scale.
+
+    ``pool`` is the number of candidates the row could be offered; it varies per
+    row because blocked tracks are excluded, so it can be an array.
+    """
+    pool_arr = np.broadcast_to(np.asarray(pool, dtype=np.float64), ranks.shape)
     out = {
         "n": len(ranks),
-        "pool": int(pool),
+        "pool": int(np.mean(pool_arr)),
         "median_rank": float(np.median(ranks)),
         "mean_rank": float(ranks.mean()),
-        "p_better": float(((pool - ranks) / (pool - 1)).mean()),
+        "p_better": float(((pool_arr - ranks) / (pool_arr - 1)).mean()),
         "r@1_measured": float((ranks == 1).mean()),
-        "r@1_at": {str(k): float(np.mean([r1_at(k, r, pool) for r in ranks]))
+        "r@1_at": {str(k): float(np.mean([r1_at(k, r, int(p))
+                                          for r, p in zip(ranks, pool_arr)]))
                    for k in R1_SIZES},
     }
     for k in (10, 100, 1000, 10000):
@@ -106,12 +112,26 @@ def encode_catalogue(model, pool: PoolData, device: str, cache: Path) -> torch.T
 
 def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
                mbid: np.ndarray, device: str, batch: int = 8,
-               chunk: int = 20_000, verbose: bool = True) -> np.ndarray:
-    """1-based rank of each row's positive among every catalogue track."""
+               chunk: int = 20_000, verbose: bool = True,
+               pool_artist: np.ndarray | None = None
+               ) -> tuple[np.ndarray, np.ndarray]:
+    """1-based rank of each row's positive among the catalogue, and how many
+    tracks that row could actually be offered.
+
+    The catalogue row that is the same *recording* as the positive is a tie, not
+    a competitor, and neither are the tracks already on air (context) nor other
+    tracks by an artist already heard: production blocks both. Those are removed
+    from the comparison and from the denominator, so the rank and the pool size
+    describe the same set.
+    """
     pos_pool = np.asarray(data.pos_pool)
     pos_mbid = mbid[pos_pool[rows]]
+    ctx_pool = np.asarray(data.ctx_pool)
+    ctx_len = np.asarray(data.ctx_len)
+    ctx_artist = np.asarray(data.ctx_artist)
     n_pool = emb.shape[0]
     out = np.zeros(len(rows), dtype=np.int64)
+    allowed = np.zeros(len(rows), dtype=np.int64)
 
     for start in range(0, len(rows), batch):
         sel = rows[start:start + batch]
@@ -134,18 +154,37 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
 
             own = torch.from_numpy(pos_pool[sel].astype(np.int64)).to(device)
             own_logit = score(emb[own].unsqueeze(1)).squeeze(1)
-            # Context tracks are already on air; they are not alternatives.
-            ahead = (score(ctx) > own_logit[:, None]).sum(1)
-            want = torch.from_numpy(pos_mbid[start:start + b]).to(device)
+
+            # Everything this row could not be offered: its own recording under
+            # another source, tracks already on air, and other tracks by an
+            # artist already heard.
+            blocked = np.zeros((b, n_pool), dtype=bool)
+            want = pos_mbid[start:start + b]
+            blocked |= mbid[None, :] == want[:, None]
+            # -1 = "no track in this slot". 0 is a real artist id (the OOV
+            # bucket, 87k catalogue rows) and must not be blocked by padding.
+            heard_mbid = np.full((b, config.N_CTX), -1, dtype=np.int64)
+            heard_artist = np.full((b, config.N_CTX), -1, dtype=np.int64)
+            for j in range(config.N_CTX):
+                live = ctx_len[sel] > j
+                ids_j = ctx_pool[sel, j]
+                heard_mbid[live, j] = mbid[np.maximum(ids_j[live], 0)]
+                heard_artist[live, j] = ctx_artist[sel, j][live]
+            blocked |= (mbid[None, :] == heard_mbid[:, :, None]).any(1)
+            if pool_artist is not None:
+                blocked |= (pool_artist[None, :] == heard_artist[:, :, None]).any(1)
+
+            ahead = torch.zeros(b, dtype=torch.long, device=device)
             for lo in range(0, n_pool, chunk):
                 hi = min(lo + chunk, n_pool)
                 lg = score(emb[lo:hi].unsqueeze(0).expand(b, -1, -1))
-                same = torch.from_numpy(mbid[lo:hi]).to(device)[None, :] == want[:, None]
-                ahead = ahead + ((lg > own_logit[:, None]) & ~same).sum(1)
+                ok = torch.from_numpy(~blocked[:, lo:hi]).to(device)
+                ahead += ((lg > own_logit[:, None]) & ok).sum(1)
+            allowed[start:start + b] = (~blocked).sum(1)
         out[start:start + b] = ahead.cpu().numpy() + 1
         if verbose:
             print(f"  {start + b}/{len(rows)}", flush=True)
-    return out
+    return out, allowed
 
 
 def main() -> None:
@@ -180,15 +219,18 @@ def main() -> None:
     mbid = _mbid_codes(ids)
     rows = np.sort(np.random.default_rng(args.seed).permutation(len(data))[:args.rows])
 
-    ranks = full_ranks(model, data, rows, emb, mbid, args.device)
+    pool_artist = np.asarray(np.load(config.PREP / "pool" / "artist.i32.npy",
+                                     mmap_mode="r"))
+    ranks, allowed = full_ranks(model, data, rows, emb, mbid, args.device,
+                                pool_artist=pool_artist)
     per_source = {}
     src = np.asarray(data.source)[rows]
     for code, name in enumerate(data.meta["pool"]["sources"]):
         keep = src == code
         if keep.sum() >= 30:
-            per_source[name] = library_metrics(ranks[keep], emb.shape[0])
+            per_source[name] = library_metrics(ranks[keep], allowed[keep])
 
-    result = library_metrics(ranks, emb.shape[0])
+    result = library_metrics(ranks, allowed)
     result["sources"] = per_source
     result["run"] = run.name
     result["split"] = args.split

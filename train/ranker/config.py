@@ -81,7 +81,7 @@ LOWLEVEL_PROVENANCE = (
 
 # Bumped when the meaning of the 71 dims or the genre layout changes, so a model
 # artifact can refuse inputs it was not trained on.
-SCHEMA_VERSION = "ab71-v1"
+SCHEMA_VERSION = "ab71-v2"
 
 
 @dataclass(frozen=True)

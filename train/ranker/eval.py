@@ -7,6 +7,8 @@ chance here; only the context can separate them.
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -41,7 +43,7 @@ def metrics(ranks: np.ndarray, candidates: int) -> dict:
 
 def ranks(scores: np.ndarray) -> np.ndarray:
     """1-based rank of the positive (column 0); ties count against the model."""
-    return 1 + (scores[:, 1:] >= scores[:, :1]).sum(axis=1)
+    return 1 + (scores[:, 1:] > scores[:, :1]).sum(axis=1)
 
 
 def _ctx_mask(ctx_len: np.ndarray) -> torch.Tensor:
@@ -74,6 +76,13 @@ class _Positives:
                         if "vectors" in features else None)
 
 
+def _mbid_of_pool(prep=None) -> np.ndarray:
+    """Recording identity per catalogue row, for de-duplicating across sources."""
+    path = (prep or config.PREP) / "pool" / "ids.json"
+    ids = json.loads(path.read_text())
+    return np.array([i.split(":", 1)[1] if ":" in i else i for i in ids])
+
+
 def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
                   device: str = "cpu", seed: int = 0, limit: int = 0,
                   row_subset: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -81,6 +90,7 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
     # mode: without this, dropout stays active and every score is depressed
     model.eval()
     pool = PoolData()
+    pool_mbid = _mbid_of_pool()
     rng = np.random.default_rng(seed)
     rows = np.arange(len(data)) if row_subset is None else np.asarray(row_subset)
     if limit and limit < len(rows):
@@ -126,6 +136,13 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
                 summary, model.encode_tracks(artist, year, genre, lowlevel, vectors),
                 ctx, mask, delta=delta,
             )
+            # The same recording under another source is the same answer, not a
+            # competitor: make it a tie so it cannot count as a miss.
+            cand_mbid = pool_mbid[cand.ids]
+            pos_mbid = pool_mbid[np.asarray(data.pos_pool)[batch_rows]]
+            same = torch.from_numpy(cand_mbid == pos_mbid[:, None]).to(logits.device)
+            logits = logits.clone()
+            logits[:, 1:].masked_fill_(same, float("-inf"))
         scores = logits.float().cpu().numpy()
         # A candidate that *is* the row's positive would tie with the truth.
         own = cand.ids == np.asarray(data.pos_pool)[batch_rows][:, None]

@@ -343,12 +343,31 @@ def write_vectors(meta: dict, pool_ids: list[str]) -> None:
         if v is not None:
             out[i] = v
             have[i] = True
-    mean = out[have].mean(0)
-    std = out[have].std(0)
-    std[std < 1e-6] = 1.0
-    out = np.clip((out - mean) / std, -10.0, 10.0)
-    out[~have] = 0.0
-    np.save(config.PREP / "pool" / "vectors.f32.npy", out)
+    # Standardise with statistics from the TRAIN split only, but do it here:
+    # the split arrays copy this table, so pool and splits must be identical.
+    train_path = SPLIT_FILES.get("train") or SPLIT_DIR / "train.parquet"
+    index = {i: k for k, i in enumerate(pool_ids)}
+    train_rows = set()
+    if Path(train_path).exists():
+        tp = pq.ParquetFile(train_path)
+        for rg in range(tp.metadata.num_row_groups):
+            t = tp.read_row_group(rg, columns=["ctx_ids", "pos_id"])
+            _, ctx_vals = flatten_list(t.column("ctx_ids"))
+            for i in ctx_vals.to_pylist() + t.column("pos_id").to_pylist():
+                k = index.get(i)
+                if k is not None:
+                    train_rows.add(k)
+    rows = np.array(sorted(train_rows), dtype=np.int64)
+    rows = rows[have[rows]] if len(rows) else rows
+    if len(rows):
+        sample = out[rows].astype(np.float64)
+        mean, std = sample.mean(0), np.maximum(sample.std(0), 1e-6)
+        out = np.clip((out - mean) / std, -10.0, 10.0)
+        out[~have] = 0.0
+        print(f"  vectors: standardised on {len(rows):,} train tracks", flush=True)
+    else:
+        mean, std = np.zeros(len(cols)), np.ones(len(cols))
+    np.save(config.PREP / "pool" / "vectors.f32.npy", out.astype(np.float32))
     meta["vectors"] = {"columns": cols, "have": int(have.sum()),
                        "mean": mean.tolist(), "std": std.tolist()}
     print(f"  vectors: {len(cols)} dims, {int(have.sum()):,} of {len(mbids):,} tracks have one",
@@ -473,7 +492,11 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         if not np.array_equal(ctx_len, ctx_counts):
             raise ValueError(f"{split}: ctx_len disagrees with ctx")
         arr["ctx_len"][sl] = ctx_len.astype(np.uint8)
-        arr["ctx_pool"][sl] = np.maximum(ctx_pool, -1)
+        # Padding slots must not look like a real track: pool id 0 is a real
+        # recording, so it would be scored as a competitor and masked out of
+        # artist negatives. -1 marks "no track here"; ctx_len is authoritative.
+        live = np.arange(config.N_CTX)[None, :] < ctx_len[:, None]
+        arr["ctx_pool"][sl] = np.where(live & (ctx_pool >= 0), ctx_pool, -1)
         if pool_vectors is not None:
             arr["ctx_vectors"][sl] = pool_vectors[np.maximum(ctx_pool, 0)]
             arr["pos_vectors"][sl] = pool_vectors[np.maximum(pos_pool, 0)]
@@ -551,9 +574,9 @@ def main() -> None:
     else:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
         old = json.loads((config.PREP / "meta.json").read_text())
-        meta["pool"] = old["pool"]
-        if "vectors" in old:
-            meta["vectors"] = old["vectors"]
+        for key in ("pool", "vectors", "lowlevel", "ab_names"):
+            if key in old:
+                meta[key] = old[key]
 
     if args.unknown_year == "drop":
         for split in args.splits:

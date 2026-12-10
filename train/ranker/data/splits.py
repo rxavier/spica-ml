@@ -58,7 +58,8 @@ def build(prep: Path | None = None, splits=("val", "test"), every: int = 10) -> 
     # only ever appears in val would otherwise be out of bounds here
     seen = np.zeros(int(load_meta(prep)["pool"]["rows"]), dtype=bool)
     seen[np.asarray(train.pos_pool)] = True
-    seen[np.asarray(train.ctx_pool).ravel()] = True
+    train_ctx = np.asarray(train.ctx_pool).ravel()
+    seen[train_ctx[train_ctx >= 0]] = True
 
     for split in splits:
         data = SplitData(split, prep)

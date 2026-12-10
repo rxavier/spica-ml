@@ -69,7 +69,8 @@ def successor_index(data: SplitData) -> tuple[np.ndarray, int]:
     ctx_len = np.asarray(data.ctx_len)
     ctx_pool = np.asarray(data.ctx_pool)
     pos = np.asarray(data.pos_pool).astype(np.int64)
-    n_pool = int(ctx_pool.max()) + 2
+    # Must exceed every positive id too: the max *context* id can be smaller.
+    n_pool = int(max(ctx_pool.max(), pos.max())) + 2
     parts = []
     for j in range(config.N_CTX):
         keep = ctx_len > j
@@ -79,7 +80,8 @@ def successor_index(data: SplitData) -> tuple[np.ndarray, int]:
 
 def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device: str,
                     index: tuple[np.ndarray, int] | None,
-                    min_cos: float, ctx_mask: torch.Tensor | None = None) -> torch.Tensor:
+                    min_cos: float, ctx_mask: torch.Tensor | None = None,
+                    keep_same_anchor: bool = True) -> torch.Tensor:
     """Boolean keep-mask for the [B, B] score matrix."""
     rows = ids.shape[0]
     idx = torch.arange(rows, device=device)
@@ -87,7 +89,9 @@ def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device
     eq = ids[:, None] == ids[None, :]
     first_column = ~(eq & (idx[None, :] < idx[:, None])).any(dim=0)
     # Same anchor: what followed this record once is a valid answer for the other.
-    same_anchor = anchor[:, None] == anchor[None, :]
+    # With soft targets those columns carry target mass, so they must not be masked.
+    same_anchor = (anchor[:, None] == anchor[None, :]) if keep_same_anchor \
+        else torch.zeros_like(eye)
     keep = eye | (~eq & ~same_anchor & first_column[None, :])
 
     if index is not None:
@@ -153,7 +157,8 @@ def forward_inbatch(model: Ranker, batch: dict, device: str,
     # With soft targets the recorded successors are answers, not false negatives,
     # so they stay in the logits: the successor index only builds the target.
     keep = mask_candidates(batch, batch["pos_pool"].to(device), batch["anchor"].to(device),
-                           device, None if soft > 0 else index, min_cos, ctx_mask=mask)
+                           device, None if soft > 0 else index, min_cos, ctx_mask=mask,
+                           keep_same_anchor=soft <= 0)
     logits = logits.masked_fill(~keep, float("-inf"))
     if neg is not None:
         k = neg["ids"].shape[1]
@@ -221,6 +226,7 @@ class ArtistNeighbours:
 
     def sample(self, artists: np.ndarray) -> np.ndarray:
         """[B] artist ids -> [B, k] pool ids of other tracks by that artist."""
+        artists = np.where(artists > 0, artists, 0)   # 0 = OOV: no real peers
         first = self.first[artists]
         count = self.count[artists]
         ok = count > 0
@@ -229,6 +235,7 @@ class ArtistNeighbours:
                                           count[:, None] - 1)
         ids = self.order[np.maximum(idx, 0)]
         ids[~ok] = -1
+        ids[artists == 0] = -1
         return ids.astype(np.int64)
 
 
@@ -439,7 +446,8 @@ def main() -> None:
         ca = np.asarray(train_ds.ctx_artist)
         cl = np.asarray(train_ds.ctx_len)
         pa = np.asarray(train_ds.pos_artist)
-        repeat = ((ca == pa[:, None])
+        # id 0 is OOV: two different unseen artists are not a repeat.
+        repeat = ((ca == pa[:, None]) & (pa[:, None] > 0)
                   & (np.arange(config.N_CTX)[None, :] < cl[:, None])).any(1)
         keep = np.flatnonzero(~repeat)
         indices = keep if indices is None else np.intersect1d(indices, keep)
@@ -448,7 +456,8 @@ def main() -> None:
     if args.sources:
         names = meta["pool"]["sources"]
         codes = [names.index(n) for n in args.sources]
-        indices = np.flatnonzero(np.isin(np.asarray(train_ds.source), codes))
+        keep = np.flatnonzero(np.isin(np.asarray(train_ds.source), codes))
+        indices = keep if indices is None else np.intersect1d(indices, keep)
         print(f"training on {args.sources}: {len(indices):,} rows", flush=True)
     weights = inverse_propensity(train_ds, args.ipw_beta)
     subset = indices if indices is not None else np.arange(len(train_ds))
@@ -530,7 +539,8 @@ def main() -> None:
                 break
         secs = time.time() - started
 
-        del batch
+        if "batch" in locals():
+            del batch
         loss_val = evaluate_loss(model, val_loader, index, args.min_neg_cos, args.device)
         val = evaluate.pooled_evaluate(
             model, "val", keys=args.pooled_k, device=args.device, name=args.name,
