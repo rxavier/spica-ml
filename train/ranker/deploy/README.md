@@ -65,6 +65,16 @@ best = candidates[int(scores.argmax())]
 The candidate embedding is context-free, so a library can be encoded once and only
 the head re-run per query — a 256×256 projection and one matmul over the catalogue.
 
+## Feature provenance (non-negotiable)
+
+Every feature a deployed model scores must come from **the local analyzer, extracted
+from the library's own audio**, in one uniform pass. Never populate production
+features from the AcousticBrainz cache or from any other pre-existing submission,
+even when the recording is present there: AB vectors describe a different file
+(another rip, master or encoding), the model treats that as drift, and mixing
+sources is measurably worse than computing everything locally. The AB corpus exists
+to *train* the model; the analyzer exists to *serve* it.
+
 ## Numpy
 
 `numpy_runner.py` is the same forward pass with no torch and no onnxruntime: it reads

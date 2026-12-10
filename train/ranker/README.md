@@ -153,6 +153,11 @@ ever scored without its block, rather than silently substituting zeros.
 Architecture hyperparameters live in one frozen `ModelConfig`
 (`train/config.py`); the CLI overrides them, and its defaults are read from it.
 
+> **Production features are always locally extracted.** The AB cache is training
+> data only. A deployed model must be served from one uniform local analysis pass
+> over the library's own audio — never from previously stored AB submissions —
+> because AB describes a different file and mixing sources is measurably worse.
+
 ## Evaluation
 
 Ranking against a handful of hand-built negatives is dominated by a
