@@ -45,6 +45,9 @@ def main() -> None:
     state = released_state(ckpt["model"])
     save_file(state, out / "model.safetensors")
 
+    vec = meta.get("vectors") or {}
+    vec_dim = len(vec.get("columns") or []) if a.get("use_vectors") else 0
+
     config = {
         "schema_version": meta["schema_version"],
         "model": {
@@ -56,16 +59,24 @@ def main() -> None:
             "dropout": a["dropout"],
             "year_dim": a.get("year_dim", 16),
             "low_dim": low_dim,
+            "vector_dim": vec_dim,
             "n_ctx": 6,
         },
         "lowlevel_columns": meta["lowlevel"]["columns"],
         "lowlevel_mean": meta["lowlevel_mean"],
         "lowlevel_std": meta["lowlevel_std"],
+        "vector_columns": vec.get("columns", []) if vec_dim else [],
+        "vector_mean": vec.get("mean", []) if vec_dim else [],
+        "vector_std": vec.get("std", []) if vec_dim else [],
         "year_mean": meta["year_mean"],
         "year_std": meta["year_std"],
         "feature_contract": {
             "lowlevel": f"{low_dim} Essentia numeric low-level descriptors, raw "
                         "units, in lowlevel_columns order; standardised here",
+            "vectors": (f"{vec_dim} Essentia vector means (mfcc, gfcc, barkbands, "
+                        "erbbands, melbands) in vector_columns order; standardised "
+                        "here. Absent vector_dim=0 models take lowlevel + year only.")
+                       if vec_dim else "not used by this model",
             "year": "earliest MusicBrainz official release year, 0 when unknown",
         },
     }

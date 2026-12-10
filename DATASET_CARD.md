@@ -30,6 +30,12 @@ below.
   context groups, split 70/20/10
 - `features/tracks.parquet` — the catalogue: 403,219 recordings, each with
   AcousticBrainz features at both levels (71 high-level, 527 lowlevel)
+- `features/lowlevel_vectors.parquet` — 527,214 recordings keyed by `mbid`, with
+  the *vector* and categorical low-level fields that the scalar flattening drops:
+  HPCP/THPCP (36 each), chord histogram (24), MFCC/GFCC (13 each), barkbands (27),
+  erbbands and melbands (40 each), spectral contrast (6), plus the key and scale
+  strings. 240 columns, produced by `data.common.ab.lowlevel_vectors`. Only `mbid`
+  joins it to the catalogue; the recording can appear under several sources.
 
 ## Counts
 

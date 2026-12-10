@@ -44,6 +44,7 @@ class ModelConfig:
     dropout: float = 0.1
     year_dim: int = 16
     low_dim: int = 377
+    vector_dim: int = 0
     n_ctx: int = 6
 
 
@@ -57,17 +58,27 @@ class TrackEncoder(nn.Module):
             nn.LayerNorm(cfg.hidden),
         )
         self.year_net = nn.Sequential(nn.Linear(2, cfg.year_dim), nn.GELU())
+        self.vector_dim = int(cfg.vector_dim)
+        if self.vector_dim:
+            self.vectors_net = nn.Sequential(
+                nn.Linear(self.vector_dim, cfg.hidden), nn.GELU(),
+                nn.Dropout(cfg.dropout), nn.LayerNorm(cfg.hidden),
+            )
+        width = cfg.hidden + cfg.year_dim + (cfg.hidden if self.vector_dim else 0)
         self.proj = nn.Sequential(
-            nn.Linear(cfg.hidden + cfg.year_dim, cfg.d_model),
+            nn.Linear(width, cfg.d_model),
             nn.LayerNorm(cfg.d_model), nn.GELU(), nn.Dropout(cfg.dropout),
         )
         self.out_dim = cfg.d_model
 
-    def forward(self, lowlevel, year):
-        return self.proj(torch.cat([
-            self.lowlevel_net(lowlevel),
-            self.year_net(year),
-        ], dim=-1))
+    def forward(self, lowlevel, year, vectors=None):
+        parts = [self.lowlevel_net(lowlevel)]
+        if self.vector_dim:
+            if vectors is None:
+                raise ValueError("this model needs the vector block")
+            parts.append(self.vectors_net(vectors))
+        parts.append(self.year_net(year))
+        return self.proj(torch.cat(parts, dim=-1))
 
 
 class Ranker(nn.Module):
@@ -93,16 +104,17 @@ class Ranker(nn.Module):
             nn.Linear(3 * d, d), nn.GELU(), nn.Dropout(cfg.dropout), nn.Linear(d, 1)
         )
 
-    def encode_tracks(self, lowlevel, year):
+    def encode_tracks(self, lowlevel, year, vectors=None):
         shape = list(lowlevel.shape[:-1])
         flat = self.encoder(
             lowlevel.reshape(-1, lowlevel.shape[-1]),
             year.reshape(-1, year.shape[-1]),
+            None if vectors is None else vectors.reshape(-1, vectors.shape[-1]),
         )
         return flat.reshape(shape + [self.d_model])
 
-    def encode_context(self, ctx_low, ctx_year, ctx_mask):
-        ctx = self.encode_tracks(ctx_low, ctx_year)
+    def encode_context(self, ctx_low, ctx_year, ctx_mask, ctx_vectors=None):
+        ctx = self.encode_tracks(ctx_low, ctx_year, ctx_vectors)
         ctx = ctx + self.pos_emb.weight[: ctx.shape[1]].unsqueeze(0)
         ctx = self.ctx_enc(ctx, src_key_padding_mask=~ctx_mask)
         ctx = self.ctx_norm(ctx)
@@ -118,9 +130,10 @@ class Ranker(nn.Module):
         context = summary.unsqueeze(1).expand_as(cand)
         return self.head(torch.cat([cand, context, cand * context], dim=-1)).squeeze(-1)
 
-    def forward(self, ctx_low, ctx_year, ctx_mask, cand_low, cand_year):
-        ctx, summary = self.encode_context(ctx_low, ctx_year, ctx_mask)
-        cand = self.encode_tracks(cand_low, cand_year)
+    def forward(self, ctx_low, ctx_year, ctx_mask, cand_low, cand_year,
+                ctx_vectors=None, cand_vectors=None):
+        ctx, summary = self.encode_context(ctx_low, ctx_year, ctx_mask, ctx_vectors)
+        cand = self.encode_tracks(cand_low, cand_year, cand_vectors)
         return self.score(summary, cand, ctx, ctx_mask)
 
 
@@ -144,6 +157,10 @@ class SpicaRanker:
         self.year_std = float(config["year_std"])
         self.n_ctx = int(config["model"]["n_ctx"])
         self.low_dim = int(config["model"]["low_dim"])
+        self.vec_dim = int(config["model"].get("vector_dim", 0))
+        if self.vec_dim:
+            self.vec_mean = torch.tensor(config["vector_mean"], dtype=torch.float32)
+            self.vec_std = torch.tensor(config["vector_std"], dtype=torch.float32)
 
     @classmethod
     def from_pretrained(cls, path: str | Path, device: str = "cpu") -> SpicaRanker:
@@ -163,10 +180,19 @@ class SpicaRanker:
         low = torch.tensor(track["lowlevel"], dtype=torch.float32)
         low = torch.clamp((low - self.low_mean) / self.low_std, -10.0, 10.0)
         year = torch.tensor([float(track.get("year") or 0.0)], dtype=torch.float32)
-        return {
+        out = {
             "lowlevel": low,
             "year": year_features(year, self.year_mean, self.year_std)[0],
         }
+        if self.vec_dim:
+            vec = track.get("vectors")
+            if vec is None:
+                raise ValueError(
+                    "this model was trained with the vector block; pass "
+                    "'vectors' for every track")
+            v = torch.tensor(vec, dtype=torch.float32)
+            out["vectors"] = torch.clamp((v - self.vec_mean) / self.vec_std, -10.0, 10.0)
+        return out
 
     def _context(self, context: list[dict]) -> dict:
         tracks = [self._track(t) for t in context][-self.n_ctx:]
@@ -174,11 +200,15 @@ class SpicaRanker:
         pad = self.n_ctx - n
         low = [t["lowlevel"] for t in tracks] + [torch.zeros(self.low_dim)] * pad
         year = [t["year"] for t in tracks] + [torch.zeros(2)] * pad
-        return {
+        out = {
             "low": torch.stack(low),
             "year": torch.stack(year),
             "mask": torch.tensor([True] * n + [False] * pad),
         }
+        if self.vec_dim:
+            vec = [t["vectors"] for t in tracks] + [torch.zeros(self.vec_dim)] * pad
+            out["vectors"] = torch.stack(vec)
+        return out
 
     @torch.no_grad()
     def score(self, context: list[dict], candidates: list[dict]) -> torch.Tensor:
@@ -189,8 +219,11 @@ class SpicaRanker:
         ctx_low = ctx["low"].unsqueeze(0).to(dev)
         mask = ctx["mask"].unsqueeze(0).to(dev)
         ctx_enc, summary = self.model.encode_context(
-            ctx_low, ctx["year"].unsqueeze(0).to(dev), mask)
+            ctx_low, ctx["year"].unsqueeze(0).to(dev), mask,
+            ctx["vectors"].unsqueeze(0).to(dev) if "vectors" in ctx else None)
         cand_low = torch.stack([c["lowlevel"] for c in cand]).unsqueeze(0).to(dev)
         cand_year = torch.stack([c["year"] for c in cand]).unsqueeze(0).to(dev)
-        emb = self.model.encode_tracks(cand_low, cand_year)
+        cand_vec = (torch.stack([c["vectors"] for c in cand]).unsqueeze(0).to(dev)
+                    if self.vec_dim else None)
+        emb = self.model.encode_tracks(cand_low, cand_year, cand_vec)
         return self.model.score(summary, emb, ctx_enc, mask).squeeze(0).cpu()

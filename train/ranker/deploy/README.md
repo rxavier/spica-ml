@@ -19,15 +19,22 @@ This is a ranking model, not a generative one: it produces one score per candida
 ## Architecture
 
 ```
-track       -> Essentia low-level 377 + year -> 256-d vector
+track       -> Essentia low-level 377 + vector block 133 + year -> 256-d vector
                (shared encoder, no context: the catalogue is encoded once)
 recent 6    -> + positional embeddings -> 2-layer transformer -> mean summary
 candidate   -> cross-attention over the context tokens
 score       = MLP([candidate, summary, candidate * summary])
 ```
 
-1.68M parameters. No optional branches: the checkpoint, the code and the config carry
-only what this model uses.
+1.78M parameters. No optional branches beyond the vector block: the checkpoint, the
+code and the config carry only what this model uses.
+
+The vector block is 133 Essentia **vector** means that the scalar flattening used to
+throw away: `mfcc`, `gfcc`, `barkbands`, `erbbands`, `melbands` (13 + 13 + 27 + 40 +
+40). They are ordinary acoustic descriptors, not learned classifiers. Trained with a
+multi-positive objective: each context is scored against every positive in the batch,
+and every recorded successor of the same anchor present in the batch also receives
+target mass, so other real continuations are not treated as wrong answers.
 
 The 71 Essentia high-level classifier probabilities are **not** an input. Dropping
 them costs 1.4% relative validation R@1 (.0812 vs .0823 on identical rows), i.e. noise,
@@ -38,6 +45,7 @@ and it removes the Gaia/SVM stage from the analyzer entirely.
 | key | shape | notes |
 |---|---|---|
 | `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `config.json:lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
+| `vectors` | 133 floats | Essentia vector means, raw units, order in `config.json:vector_columns` (mfcc, gfcc, barkbands, erbbands, melbands); standardised with the shipped mean/std. **Required** by this model; a model with `vector_dim: 0` in its config does not take it |
 | `year` | int | earliest MusicBrainz official release year; `0` = unknown, encoded as `[z, known]` |
 
 ## Usage
@@ -47,8 +55,8 @@ from spica_ranker import SpicaRanker
 
 ranker = SpicaRanker.from_pretrained("rxavier/spica-ranker")
 
-context = [{"lowlevel": [...], "year": 1998}, ...]  # oldest first
-candidates = [{"lowlevel": [...], "year": 2001}, ...]
+context = [{"lowlevel": [...], "vectors": [...], "year": 1998}, ...]  # oldest first
+candidates = [{"lowlevel": [...], "vectors": [...], "year": 2001}, ...]
 
 scores = ranker.score(context, candidates)     # [n_candidates]
 best = candidates[int(scores.argmax())]

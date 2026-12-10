@@ -204,6 +204,12 @@ class Ranker:
         self.config = config
         self.weights = weights
         self.low_dim = int(model["low_dim"])
+        self.vec_dim = int(model.get("vector_dim", 0))
+        if self.vec_dim:
+            self.vec_mean = np.asarray(config["vector_mean"], dtype=np.float32)
+            self.vec_std = np.asarray(config["vector_std"], dtype=np.float32)
+            if len(self.vec_mean) != self.vec_dim or len(self.vec_std) != self.vec_dim:
+                raise RankerError("vector_mean/std do not match vector_dim")
         self.low_mean = np.asarray(config["lowlevel_mean"], dtype=np.float32)
         self.low_std = np.asarray(config["lowlevel_std"], dtype=np.float32)
         self.year_mean = float(config["year_mean"])
@@ -236,8 +242,14 @@ class Ranker:
         z = np.where(year > 0, (year - self.year_mean) / self.year_std, 0.0)
         return np.stack([z.astype(np.float32), known], axis=-1)
 
-    def encode(self, lowlevel: np.ndarray, year: np.ndarray) -> np.ndarray:
-        """Track features -> 256-d vectors. Raw low-level units in, float32 out."""
+    def standardise_vectors(self, vectors: np.ndarray) -> np.ndarray:
+        """The 133-dim vector block, standardised and clipped to ±10."""
+        vec = np.asarray(vectors, dtype=np.float32)
+        return np.clip((vec - self.vec_mean) / self.vec_std, -_CLIP, _CLIP)
+
+    def encode(self, lowlevel: np.ndarray, year: np.ndarray,
+               vectors: np.ndarray | None = None) -> np.ndarray:
+        """Track features -> 256-d vectors. Raw units in, float32 out."""
         low = np.atleast_2d(np.asarray(lowlevel, dtype=np.float32))
         if low.shape[-1] != self.low_dim:
             raise RankerError(
@@ -249,8 +261,22 @@ class Ranker:
         lo = _gelu(_linear(self.standardise(low), w, "encoder.lowlevel_net.0"))
         lo = _layernorm(lo, w["encoder.lowlevel_net.3.weight"],
                         w["encoder.lowlevel_net.3.bias"])
+        parts = [lo]
+        if self.vec_dim:
+            if vectors is None:
+                raise RankerError(
+                    "this model was trained with the vector block; pass vectors")
+            vec = np.atleast_2d(np.asarray(vectors, dtype=np.float32))
+            if len(vec) != len(low):
+                raise RankerError("lowlevel and vectors rows differ")
+            ve = _gelu(_linear(self.standardise_vectors(vec), w,
+                               "encoder.vectors_net.0"))
+            ve = _layernorm(ve, w["encoder.vectors_net.3.weight"],
+                            w["encoder.vectors_net.3.bias"])
+            parts.append(ve)
         yr = _gelu(_linear(self._year_features(year), w, "encoder.year_net.0"))
-        z = _linear(np.concatenate([lo, yr], axis=-1), w, "encoder.proj.0")
+        parts.append(yr)
+        z = _linear(np.concatenate(parts, axis=-1), w, "encoder.proj.0")
         z = _layernorm(z, w["encoder.proj.1.weight"], w["encoder.proj.1.bias"])
         return _gelu(z)
 
