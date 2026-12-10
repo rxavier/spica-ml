@@ -1,44 +1,43 @@
 # Run leaderboard
 
-## AB vector blocks, December 2026: harmonic neutral, timbre a seed-dependent gain
+## Vector block and objective, December 2026: both adopted
 
-The scalar flattening keeps ~10 statistics per descriptor and drops every vector.
-Two blocks were built from the cache (`data/common/ab/lowlevel_vectors.py`) and fed
-as a separate encoder input (`--use-vectors`), leaving the 377-dim path untouched.
+Three models on one prepared corpus (`prep_v9`, schema `ab71-v2`), same rows,
+same device, same code, 5,000 paired val rows. "Deployed" is the released
+configuration: 377 lowlevel scalars, hard one-hot target.
 
-- **Harmonic** (hpcp + thpcp, 72 dims): no gain on val R@1.
-- **Timbre** (mfcc, gfcc, barkbands, erbbands, melbands means, 133 dims): two
-  seeds, soft-label objective, identical prep and code:
+| model | succ hit@1 | hit@10 | hit@32 | hit@100 | full-val R@1 |
+|---|---:|---:|---:|---:|---:|
+| 377, hard target (deployed) | .0278 | .0848 | .1448 | .2304 | .0795 |
+| 377, soft target | .0308 | .0982 | .1668 | .2492 | .0788 |
+| 377 + timbre, soft | **.0362** | **.1138** | **.1850** | **.2736** | **.0814** |
 
-  | run | full-val R@1 | succ hit@1 | hit@10 | hit@32 | hit@100 | median rank | p_better |
-  |---|---:|---:|---:|---:|---:|---:|---:|
-  | base s0 | .0788 | .0338 | .1000 | .1638 | .2475 | 24,487 | .843 |
-  | base s1 | .0803 | .0400 | .1013 | .1750 | .2587 | 23,896 | .851 |
-  | timb s0 | .0814 | .0375 | **.1288** | **.2025** | .2725 | 26,825 | .851 |
-  | timb s1 | .0834 | .0400 | .1100 | .1762 | **.2787** | 21,639 | .859 |
+Against the deployed configuration: **hit@10 +2.9 pp (+34% relative)**, hit@32
++4.0 pp (+28%), hit@100 +4.3 pp (+19%), hit@1 +0.84 pp (+30%). Soft labels supply
+about half of it (.0848 → .0982), the timbre block the other half (.0982 → .1138),
+and they stack. Val R@1 is flat across all three, which is why it never showed.
 
-  Means: full-val R@1 .0796 → .0824 (+3.5%), hit@10 .101 → .119, hit@32 .169 →
-  .189, hit@100 .253 → .276, median rank unchanged (24,192 → 24,232).
+Paired bootstrap, seed 0 vs the same seed's baseline: hit@10 +1.56 pp
+[+0.76, +2.34], hit@32 +1.82 [+0.90, +2.70], hit@100 +2.44 [+1.50, +3.36]. Seed 1
+(same comparison against its own baseline): +2.20 [+1.36, +3.02], +2.18
+[+1.24, +3.10], +2.32 [+1.42, +3.26]. Six of eight intervals exclude zero; the two
+that do not are `hit@1` on one seed.
 
-**The effect is seed-dependent.** A paired bootstrap over the same 800 rows gives
-s0 +2.4/+4.4/+2.7 pp on hit@10/32/100 with intervals excluding zero, and s1
-+0.7/+0.3/+1.9 pp with intervals including zero. So the honest statement is "the
-timbre block probably helps, with an effect size between nothing and +25%
-depending on the seed"; two seeds cannot settle it. Not adopted yet.
+The timbre block is `mfcc`, `gfcc`, `barkbands`, `erbbands`, `melbands` means
+(133 dims) recovered by `data.common.ab.lowlevel_vectors` and fed through the
+optional encoder block (`--use-vectors`). The harmonic block (hpcp + thpcp, 72
+dims) was tried first and showed no gain.
 
-**Retracted (same day, twice).** Earlier versions of this entry claimed the timbre
-block "wrecks library-scale ranking" (hit@1 .0425 → .0163) and then that it was
-"a small consistent win". Both were wrong for the same reason: the evaluation
-encoded the context without the vector block while encoding candidates with it.
-Fixing that exposed three further defects in my own changes — `succ hit@1` was
-arithmetically impossible after a tie-handling edit (rank counted `>=`, so rank 0
-could never occur), `rank_library` blocked all 87k OOV-artist tracks on every row
-via a zero sentinel, and `succ_eval` counted the same recording under another
-source as a competitor. All fixed; the table above is from the corrected code.
-
-**Reporting correction.** The `.0826/.0824/.0837/.0859` quoted mid-session are the
-20k-row model-selection subsample, not val. The full-val numbers are the ones
-above, and they are 4–5% lower.
+**Retractions.** Three earlier versions of this entry were wrong. The first
+claimed the timbre block "wrecks library-scale ranking" (hit@1 .0425 → .0163);
+the second claimed "a small consistent win"; and a mid-session report quoted
+`.0826/.0824/.0837/.0859` as val R@1 when those are the 20k-row selection
+subsample (full val is 4–5% lower, as tabulated above). Causes, in order: the
+evaluation encoded the context without the vector block while encoding candidates
+with it; the split arrays held raw vectors while the pool array was standardised;
+`succ hit@1` was arithmetically impossible after a tie-handling edit; and
+`rank_library` blocked all 87k OOV-artist tracks on every row through a zero
+sentinel. All fixed before the numbers above were produced.
 
 ## Soft multi-positive targets, December 2026: adopted
 

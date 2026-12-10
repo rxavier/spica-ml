@@ -130,6 +130,18 @@ previous one joined with more data:
   99% or more of tracks — they are constant once filled, so `prepare` leaves them
   out of the array it feeds the model. The catalogue keeps all 527
 
+### `ab/lowlevel_vectors.parquet`
+
+- Producer: `data.common.ab.lowlevel_vectors` (sharded: `--shard k --shards n`,
+  then `--merge`)
+- Input: the AB lowlevel payload cache (`lowlevel_cache.sqlite`)
+- Output: **one row per mbid** with the vector and categorical fields the scalar
+  flattener drops: `hpcp`, `thpcp`, `chords_hist`, `mfcc`, `gfcc`, `barkbands`,
+  `erbbands`, `melbands`, `sc_coeffs` (means) plus the key/chord strings
+- 240 columns; 527,214 rows at the time of writing
+- Used by `train.ranker.data.prepare` when `SPICA_AB_VECTORS` points at it; the
+  ranker's optional vector block reads 133 of those dims (the timbre envelope)
+
 ## Assembled dataset
 
 ### `source/bbc/plays.parquet`

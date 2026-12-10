@@ -80,13 +80,17 @@ cache is what makes a shuffled DataLoader possible.
 ## Training
 
 ```sh
-python -m train.ranker.train --name main --sources kexp deezer \
-    --ab-jitter 0.02 --ab-dropout 0.05
+python -m train.ranker.train --name main --context-transformer --d-model 256 \
+    --soft-successors 1.0
 ```
 
-One objective: **in-batch negatives**. Each context in a batch is scored against
-every positive in that batch, so all candidates are real next-tracks and a
-candidate-only prior (popularity, typicality) buys nothing.
+One objective: **in-batch negatives** with an optional multi-positive target.
+Each context in a batch is scored against every positive in that batch, so all
+candidates are real next-tracks and a candidate-only prior (popularity,
+typicality) buys nothing. `--soft-successors w` additionally gives target mass
+`w` to every recorded successor of the row's anchor that is present in the batch
+(weight 1 on the row's own positive, renormalised): the other real continuations
+stop being negative labels. This is the adopted objective; see `RESULTS.md`.
 
 Three guards stop a candidate being labelled negative when it is a real answer:
 
@@ -101,24 +105,50 @@ All three are correctness, not accuracy: measured on KEXP rows they mask 0.003% 
 changes test R@1 by less than the noise (.0171 vs .0167). They matter for small
 libraries, where anchors and tracks repeat far more than in a radio catalogue.
 
-Model: a shared track encoder (AB 71 → MLP, artist embedding 64d with OOV id 0,
-year scalar, genre multi-hot, optionally 527 lowlevel dims read from the
-catalogue) → a pooled context
-summary → a score head over `[candidate, summary, candidate * summary]`.
+Model: a shared track encoder (377 Essentia lowlevel scalars + year, no artist
+id, no genre, no AB high-level classifiers in the released configuration) → a
+pooled context summary → a score head over
+`[candidate, summary, candidate * summary]`.
 
 An optional context transformer with candidate cross-attention sits on top
 (`--context-transformer`). It is **off by default but worth ~17% of R@1** at
-d=256, so the best configuration enables it; see `RESULTS.md` for the comparison.
+d=256, so the best configuration enables it; see `RESULTS.md`.
 
 | flag | effect |
 |---|---|
 | `--sources` | restrict training rows; `kexp deezer` is the recommended mix |
-| `--ab-jitter`, `--ab-dropout` | perturb acoustic features; robustness to feature drift |
+| `--soft-successors` | multi-positive target over recorded successors (adopted; 1.0) |
+| `--use-vectors` | add the optional AB vector block to the encoder |
+| `--seed` | training seed (was hardcoded to 0 before) |
 | `--ipw-beta` | weight rows by `1/plays**beta`; flattens the popularity prior |
 | `--artist-dropout` | replace artist ids with OOV during training |
 | `--artist-remap` | map held-out artists to OOV, for honest cold-start runs |
 | `--min-neg-cos` | the similarity guard above |
-| `--null-context` | zero the pooled context: a true context-free null test |
+| `--null-context` | zero the pooled summary (note: with the transformer on, the
+  score still cross-attends to the real context tokens, so this is not a true
+  context-free null test) |
+
+`--ab-jitter` / `--ab-dropout` were removed with the high-level classifier block;
+they only perturbed those 71 dims.
+
+## Optional vector block
+
+The scalar flattening keeps ~10 statistics per descriptor and drops every vector.
+`data.common.ab.lowlevel_vectors` recovers the ones that matter as a separate
+parquet keyed by mbid:
+
+```sh
+python -m data.common.ab.lowlevel_vectors --shard 0 --shards 4   # per shard, then
+python -m data.common.ab.lowlevel_vectors --merge                # -> lowlevel_vectors.parquet
+```
+
+`prepare` reads it (`SPICA_AB_VECTORS`, default `data/data/ab/lowlevel_vectors.parquet`),
+writes `pool/vectors.f32.npy` plus per-split `ctx/pos_vectors`, and standardises
+with statistics from **training rows only**. The selected groups are
+`VECTOR_PREFIXES` in `prepare.py`; the current set is the timbre envelope
+(mfcc, gfcc, barkbands, erbbands, melbands means, 133 dims). With `--use-vectors`
+the encoder gains a `vectors_net` block and the code raises if a vector model is
+ever scored without its block, rather than silently substituting zeros.
 
 Architecture hyperparameters live in one frozen `ModelConfig`
 (`train/config.py`); the CLI overrides them, and its defaults are read from it.
@@ -152,6 +182,28 @@ confound source with context.
 A null test confirms the metric behaves: with the pooled context zeroed the model
 scores 0.0042 against 0.0039 chance, while the full model scores 0.0253 in the
 earlier build.
+
+### Three rank metrics, not one
+
+They answer different questions and are not interchangeable; always compare two
+checkpoints on the same script, device and prepared data.
+
+| tool | question | candidate set |
+|---|---|---|
+| `eval.pooled_evaluate` (training) | can the model order 256 plausible next-tracks | 256 other rows' positives from the same source |
+| `succ_eval` | is the top pick one of the anchor's recorded successors | whole catalogue, minus tracks by already-heard artists |
+| `rank_library` | where does the positive land in the catalogue | whole catalogue, minus same recording, on-air tracks and heard artists |
+
+All three use the same conventions: ties count **for** the model (rank counts
+candidates *strictly above*), `hit@k` is `rank < k`, and the catalogue is
+de-duplicated by recording MBID, not by `<source>:<mbid>` row. `hit@1` at
+catalogue scale is near-tie sensitive — the 377 model moved .0425 → .0325 between
+CPU and CUDA on identical data — so prefer `hit@10/32/100` and the median rank for
+comparisons.
+
+`flow_eval` is different again: it scores the recorded play ledger of the live
+station (`/srv/spica/state`) on the tagger attributes, for judging production
+behaviour rather than model quality.
 
 ### Library scale
 
