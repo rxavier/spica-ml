@@ -27,6 +27,7 @@ def main() -> None:
     state, targets = ckpt["state"], list(ckpt["targets"])
     meta = json.loads(Path(args.meta).read_text())
     cols = [c[3:] for c in meta["lowlevel"]["columns"]]
+    vector_columns = list(ckpt.get("vector_columns") or [])
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -35,6 +36,9 @@ def main() -> None:
     d_in = int(state["net.0.weight"].shape[1])
     hidden = int(state["net.0.weight"].shape[0])
     d_out = int(state["net.6.weight"].shape[0])
+    expect = len(cols) + len(vector_columns)
+    if d_in != expect:
+        raise SystemExit(f"checkpoint takes {d_in} inputs, schema has {expect}")
     config = {
         "model": {"d_in": d_in, "d_out": d_out, "hidden": hidden,
                   "dropout": float(ckpt["args"]["dropout"])},
@@ -48,6 +52,10 @@ def main() -> None:
         "label_source": "Spotify audio features (ISRC join), not human annotations",
         "feature_source": "AcousticBrainz low-level descriptors, CC0",
     }
+    if vector_columns:
+        config["vector_columns"] = vector_columns
+        config["vector_mean"] = [float(v) for v in ckpt["vector_mean"]]
+        config["vector_std"] = [float(v) for v in ckpt["vector_std"]]
     (out / "config.json").write_text(json.dumps(config, indent=1))
     shutil.copy(Path(__file__).parent / "spica_tagger.py", out / "spica_tagger.py")
     shutil.copy(Path(__file__).parent / "numpy_tagger.py", out / "numpy_tagger.py")

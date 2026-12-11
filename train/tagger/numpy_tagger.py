@@ -78,6 +78,9 @@ class SpicaTagger:
         self.weights = weights
         self.mean = np.asarray(config["feature_mean"], dtype=np.float32)
         self.std = np.asarray(config["feature_std"], dtype=np.float32)
+        self.vector_mean = np.asarray(config["vector_mean"], dtype=np.float32)
+        self.vector_std = np.asarray(config["vector_std"], dtype=np.float32)
+        self.vector_columns = list(config["vector_columns"])
         self.clip = float(config.get("clip", 10.0))
         self.ym = np.asarray(config["target_mean"], dtype=np.float32)
         self.ys = np.asarray(config["target_std"], dtype=np.float32)
@@ -99,9 +102,14 @@ class SpicaTagger:
         return x @ w.T + b
 
     def score(self, tracks: list[dict]) -> np.ndarray:
-        """Each track is {"features": [...377 raw...]}; returns [n, 9]."""
+        """Each track is {"features": [...377 raw...], "vectors": [...133 raw...]}."""
         x = np.asarray([t["features"] for t in tracks], dtype=np.float32)
+        v = np.asarray([t["vectors"] for t in tracks], dtype=np.float32)
+        if x.shape[-1] != len(self.mean) or v.shape[-1] != len(self.vector_columns):
+            raise ValueError("features/vectors do not match the model's input columns")
         x = np.clip((x - self.mean) / self.std, -self.clip, self.clip)
+        v = np.clip((v - self.vector_mean) / self.vector_std, -self.clip, self.clip)
+        x = np.concatenate([x, v], axis=-1)
         h = _gelu(self._linear(x, "0"))
         h = _gelu(self._linear(h, "3"))
         y = self._linear(h, "6")

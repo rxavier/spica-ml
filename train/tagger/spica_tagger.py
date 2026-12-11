@@ -1,10 +1,10 @@
-"""Spica tagger: 377 AcousticBrainz features -> nine Spotify audio attributes.
+"""Spica tagger: 377 low-level descriptors + 133 vector means -> nine audio attributes.
 
 Standalone inference, torch + safetensors only. Weights and preprocessing are in
-``config.json``; features are standardised here with the shipped mean/std.
+``config.json``; each block is standardised here with the shipped mean/std.
 
     tagger = SpicaTagger.from_pretrained("rxavier/spica-tagger")
-    out = tagger.score([{"features": [377 raw values]}, ...])
+    out = tagger.score([{"features": [377 raw values], "vectors": [133 raw values]}, ...])
     # out: [n_tracks, 9] in the order config["targets"]
 """
 
@@ -39,6 +39,9 @@ class SpicaTagger:
         self.device = device
         self.mean = torch.tensor(config["feature_mean"], dtype=torch.float32)
         self.std = torch.tensor(config["feature_std"], dtype=torch.float32)
+        self.vector_mean = torch.tensor(config["vector_mean"], dtype=torch.float32)
+        self.vector_std = torch.tensor(config["vector_std"], dtype=torch.float32)
+        self.vector_columns = list(config["vector_columns"])
         self.clip = float(config.get("clip", 10.0))
         self.ym = torch.tensor(config["target_mean"], dtype=torch.float32)
         self.ys = torch.tensor(config["target_std"], dtype=torch.float32)
@@ -59,8 +62,13 @@ class SpicaTagger:
 
     @torch.no_grad()
     def score(self, tracks: list[dict]) -> np.ndarray:
-        """Each track is {"features": [...377 raw...]}; returns [n, 9]."""
+        """Each track is {"features": [...377 raw...], "vectors": [...133 raw...]}."""
         x = torch.tensor([t["features"] for t in tracks], dtype=torch.float32)
-        x = torch.clamp((x - self.mean) / self.std, -self.clip, self.clip).to(self.device)
+        v = torch.tensor([t["vectors"] for t in tracks], dtype=torch.float32)
+        if x.shape[-1] != len(self.mean) or v.shape[-1] != len(self.vector_columns):
+            raise ValueError("features/vectors do not match the model's input columns")
+        x = torch.clamp((x - self.mean) / self.std, -self.clip, self.clip)
+        v = torch.clamp((v - self.vector_mean) / self.vector_std, -self.clip, self.clip)
+        x = torch.cat([x, v], dim=-1).to(self.device)
         y = self.model(x) * self.ys + self.ym
         return y.cpu().numpy()

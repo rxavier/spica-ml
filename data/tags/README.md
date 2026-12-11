@@ -19,6 +19,17 @@ keyed by ISRC) to the MusicBrainz ISRC map, then attaches the 377 AB features.
 Targets: valence, energy, danceability, instrumentalness, acousticness,
 speechiness, liveness, tempo, loudness.
 
+The tagger that ships also reads the 133 AB vector means. `add_vectors.py` joins
+them by MBID (raw values; the trainer standardises the block with train-split
+stats and carries those stats into the checkpoint):
+
+```sh
+uv run --project data python -m data.tags.add_vectors \
+    --tags tables/spotify_tags_250k.npz \
+    --vectors ab/lowlevel_vectors.parquet \
+    --out tables/spotify_tags_250k_vec133.npz
+```
+
 ## Measured
 
 ```

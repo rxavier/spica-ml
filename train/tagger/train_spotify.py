@@ -52,8 +52,22 @@ def main() -> None:
     d = np.load(args.data, allow_pickle=False)
     X, Y = d["X"], d["Y"].astype(np.float32)
     targets = [str(t) for t in d["targets"]]
+    vector_columns = [str(c) for c in d["vector_columns"]] if "vector_columns" in d.files else []
     tr, va, te = split_by_artist(d["artist"], args.seed)
-    print(f"rows {len(X):,}  train {tr.sum():,} val {va.sum():,} test {te.sum():,}")
+
+    vector_mean = vector_std = None
+    if vector_columns:
+        # The low-level block arrives standardised from the dataset build. The
+        # vector block does not, so standardise it here with train-split stats
+        # and clip like inference will: the app applies the same transform with
+        # the vector_mean/std this checkpoint carries.
+        n_low = X.shape[1] - len(vector_columns)
+        vector_mean = X[tr, n_low:].mean(0)
+        vector_std = X[tr, n_low:].std(0).clip(min=1e-6)
+        X = X.copy()
+        X[:, n_low:] = np.clip((X[:, n_low:] - vector_mean) / vector_std, -10.0, 10.0)
+    print(f"rows {len(X):,}  train {tr.sum():,} val {va.sum():,} test {te.sum():,}"
+          f"  inputs {X.shape[1]} ({len(vector_columns)} vector cols)")
     print("target means:", {t: round(float(Y[:, i].mean()), 3) for i, t in enumerate(targets)})
 
     ym, ys = Y[tr].mean(0), Y[tr].std(0).clip(min=1e-6)
@@ -109,8 +123,13 @@ def main() -> None:
         print(f"  {t:16s} mae {m[i]['mae']:8.3f}  R2 {m[i]['r2']:6.3f}  r {m[i]['r']:6.3f}")
     print(f"mean R2 {np.nanmean([v['r2'] for v in m.values()]):.3f}")
 
-    torch.save({"state": model.state_dict(), "targets": targets,
-                "ym": ym.tolist(), "ys": ys.tolist(), "args": vars(args)}, out / "student.pt")
+    payload = {"state": model.state_dict(), "targets": targets,
+               "ym": ym.tolist(), "ys": ys.tolist(), "args": vars(args)}
+    if vector_columns:
+        payload.update({"vector_columns": vector_columns,
+                        "vector_mean": vector_mean.tolist(),
+                        "vector_std": vector_std.tolist()})
+    torch.save(payload, out / "student.pt")
     (out / "results.json").write_text(json.dumps(
         {"test": {targets[i]: m[i] for i in m}, "best_val_mean_r2": best}, indent=1))
     print("->", out / "student.pt")

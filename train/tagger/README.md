@@ -16,15 +16,19 @@ track from its features and a matrix multiply does the rest.
 
 ```
 energy           R² .887   r .942
-acousticness     R² .912   r .955
-danceability     R² .822   r .907
-loudness         R² .798   r .893
-valence          R² .746   r .864
-instrumentalness R² .713   r .844
-speechiness      R² .661   r .813
-liveness         R² .358   r .599   weak
-tempo            R² .233   r .483   weak (AB and Spotify estimate differently)
+acousticness     R² .923   r .961
+danceability     R² .820   r .906
+loudness         R² .799   r .894
+valence          R² .751   r .867
+instrumentalness R² .744   r .863
+speechiness      R² .655   r .810
+liveness         R² .353   r .595   weak
+tempo            R² .226   r .476   weak (AB and Spotify estimate differently)
 ```
+
+Mean R² .684, up from .681 without the vector block. The block pays off where the
+scalar low-level surface is weakest: instrumentalness +.032 and acousticness +.011
+(paired p<.001), against −.002 danceability and −.007 tempo.
 
 At 165,502 recordings the mean R² was .648; doubling the AB coverage moved the
 weak axes most (speechiness +.073, liveness +.052, instrumentalness +.048).
@@ -33,6 +37,7 @@ weak axes most (speechiness +.073, liveness +.052, instrumentalness +.048).
 
 | change | effect |
 |---|---|
+| **133 vector means beside the 377 scalars** (adopted) | mean R² .681 → .684; instrumentalness +.032, acousticness +.011, danceability −.002, tempo −.007 |
 | hidden 1024 (0.92M params) | mean R² .678 — overfits |
 | hidden 2048 (3.1M params) | .672 — overfits more |
 
