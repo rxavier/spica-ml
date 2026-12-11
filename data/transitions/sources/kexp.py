@@ -17,7 +17,7 @@ import httpx
 from . import kexp_store
 
 API = "https://api.kexp.org/v2/plays/"
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 PAGE = 100
 CONCURRENCY = 8
 
@@ -122,3 +122,18 @@ async def fetch(start: int, end: int, concurrency: int) -> None:
                 flush=True,
             )
     conn.close()
+
+
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Fetch KEXP plays into SQLite.")
+    ap.add_argument("--start", type=int, default=0, help="first play-row offset")
+    ap.add_argument("--end", type=int, required=True, help="last play-row offset (inclusive)")
+    ap.add_argument("--concurrency", type=int, default=CONCURRENCY)
+    args = ap.parse_args()
+    asyncio.run(fetch(args.start, args.end, args.concurrency))
+
+
+if __name__ == "__main__":
+    main()

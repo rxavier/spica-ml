@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sqlite3
 from collections import defaultdict
@@ -34,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-STATE = Path("/srv/spica/state")
+STATE = Path(os.environ.get("SPICA_STATE", "~/spica/state")).expanduser()
 # The tagger's target order in analysis.db:track_tags (spica/queries/tags.py).
 TARGETS = ("valence", "energy", "danceability", "instrumentalness",
            "acousticness", "speechiness", "liveness", "tempo", "loudness")

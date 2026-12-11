@@ -21,6 +21,12 @@ from . import deezer_store
 API = "https://api.deezer.com"
 UA = {"User-Agent": "spica-transitions/0.1 (local research)"}
 
+# Label accounts run editorial playlists that never surface through the chart
+# seeds (which only expose accounts with "editor" in the name). Nuclear Blast
+# owns the metal subgenre playlists: Metalcore & Deathcore, Thrash Legacy,
+# Hardcore & Punk, Folk & Pagan Metal.
+LABELS = {177000731: "Nuclear Blast Records"}
+
 
 class Client:
     def __init__(self, interval: float = 0.2):
@@ -71,6 +77,7 @@ def editors(client: Client) -> dict[int, str]:
                     found[user["id"]] = user["name"]
         except Exception as exc:
             print("seed failed", seed, exc)
+    found.update(LABELS)
     return found
 
 
@@ -138,3 +145,17 @@ def run(max_playlists: int | None = None, interval: float = 0.2) -> None:
             saved += 1
             print(f"  saved {saved}: {playlist.get('title')!r} ({len(tracks)} tracks)", flush=True)
     print(f"done: seen {seen}, saved {saved}", flush=True)
+
+
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Fetch Deezer editorial playlists into SQLite.")
+    ap.add_argument("--max-playlists", type=int, default=None)
+    ap.add_argument("--interval", type=float, default=0.2, help="seconds between requests")
+    args = ap.parse_args()
+    run(max_playlists=args.max_playlists, interval=args.interval)
+
+
+if __name__ == "__main__":
+    main()

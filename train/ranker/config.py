@@ -46,9 +46,6 @@ GENRE_STRIDE = GENRE_BYTES + 1
 GENRE_FLAG_HAS = 1
 GENRE_FLAG_OTHER = 2
 
-# AcousticBrainz high-level vector: 18 classifiers, 71 probabilities.
-AB_DIM = 71
-
 # What the model actually consumes per track: the genre bitmap plus the two flags.
 GENRE_DIM = N_GENRES + 2
 
@@ -81,7 +78,7 @@ LOWLEVEL_PROVENANCE = (
 
 # Bumped when the meaning of the 71 dims or the genre layout changes, so a model
 # artifact can refuse inputs it was not trained on.
-SCHEMA_VERSION = "ab71-v2"
+SCHEMA_VERSION = "ll527-vec133-v1"
 
 
 @dataclass(frozen=True)

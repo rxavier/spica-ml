@@ -9,7 +9,7 @@ AcousticBrainz API by MBID.
 
 ```sh
 uv run --project data python -m data.tags.build_spotify \
-    --embeat /media/spica-cache/spica/embeat --matched tables/matched_isrc.parquet \
+    --embeat ~/spica-cache/spica/embeat --matched tables/matched_isrc.parquet \
     --meta prep/meta.json --tracks data/data/output/tracks.parquet \
     --out tables/spotify_tags.npz
 ```

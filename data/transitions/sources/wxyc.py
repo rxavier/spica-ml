@@ -23,7 +23,7 @@ from data.common import config
 
 from . import wxyc_store
 
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 API = "https://api.wxyc.org/flowsheet/range"
 WINDOW_DAYS = 7
 CONCURRENCY = 6

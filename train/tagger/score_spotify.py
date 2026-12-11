@@ -25,7 +25,7 @@ def main() -> None:
     ap.add_argument("--meta", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--cache", default="/tmp/opencode/library_ll.sqlite")
+    ap.add_argument("--cache", default="/tmp/spica-library-ll.sqlite")
     args = ap.parse_args()
 
     meta = json.loads(Path(args.meta).read_text())

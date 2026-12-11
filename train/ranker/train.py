@@ -104,8 +104,8 @@ def mask_candidates(batch: dict, ids: torch.Tensor, anchor: torch.Tensor, device
         keep = keep & ~(recorded & ~eye)
 
     if min_cos > 0:
-        cand = batch["pos_ab"].to(device)
-        ctx = batch["ctx_ab"].to(device)
+        cand = batch["pos_lowlevel"].to(device)
+        ctx = batch["ctx_lowlevel"].to(device)
         clen = batch["ctx_len"].to(device)
         if ctx_mask is not None:
             m = ctx_mask.to(ctx.dtype)
@@ -405,8 +405,11 @@ def main() -> None:
     ap.add_argument("--ipw-beta", type=float, default=0.0)
     ap.add_argument("--artist-dropout", type=float, default=0.0)
     ap.add_argument("--artist-remap", action="store_true")
-    ap.add_argument("--min-neg-cos", type=float, default=0.90,
-                    help="drop candidates this close to the context or anchor")
+    ap.add_argument("--min-neg-cos", type=float, default=0.95,
+                    help="drop candidates this close to the context or anchor. "
+                         "Calibrated per feature space: 0.90 on the old 71-dim highlevel "
+                         "vectors masked 0.04%% of random pairs; on standardised lowlevel "
+                         "0.90 masks 0.34%%, and 0.95 restores the same selectivity")
     ap.add_argument("--soft-successors", type=float, default=0.0,
                     help="spread target mass over the anchor's recorded successors: "
                          "weight of each non-positive successor (0 = one-hot)")

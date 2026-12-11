@@ -2,8 +2,8 @@
 
 ISRC join against GD-Studio/embeat_45m_spotify_tracks (no audio):
 
-    python -m data.tags.build_spotify --embeat /media/spica-cache/embeat/data \
-        --matched /tmp/opencode/matched_isrc.parquet --ab /media/spica-cache/ab \
+    python -m data.tags.build_spotify --embeat ~/embeat/data \
+        --matched /tmp/matched_isrc.parquet --ab ~/spica-cache/ab \
         --meta prep/meta.json --tracks tracks.parquet --out spotify_tags.npz
 
 Targets are Spotify's own model outputs (valence, energy, danceability,
@@ -29,7 +29,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--embeat", required=True, help="directory with the parquet shards")
     ap.add_argument("--matched", required=True, help="mbid,isrc parquet")
-    ap.add_argument("--ab", default="/media/spica-cache/ab")
+    ap.add_argument("--ab", default=str(Path.home() / "spica-cache" / "ab"))
     ap.add_argument("--ab-extra", default=None,
                     help="second lowlevel parquet (newly fetched MBIDs)")
     ap.add_argument("--meta", required=True)
@@ -67,9 +67,9 @@ def main() -> None:
         COPY (
             SELECT * EXCLUDE (isrc) FROM t
             QUALIFY row_number() OVER (PARTITION BY mbid ORDER BY isrc) = 1
-        ) TO '/tmp/opencode/spotify_rows.parquet' (FORMAT PARQUET)
+        ) TO '/tmp/spica-spotify-rows.parquet' (FORMAT PARQUET)
     """)
-    t = pl.read_parquet("/tmp/opencode/spotify_rows.parquet")
+    t = pl.read_parquet("/tmp/spica-spotify-rows.parquet")
     print(f"recordings with Spotify targets: {t.height:,}", flush=True)
 
     t = t.with_columns([pl.col(c).cast(pl.Float32) for c in TARGETS])
