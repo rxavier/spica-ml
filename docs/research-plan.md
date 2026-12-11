@@ -9,14 +9,14 @@ only where a step is explicitly marked `[USER]`. Read §0.5 (canonical data & en
 before touching anything — the local tree is stale and will silently corrupt results if
 used as canonical.
 
-Companion docs: `train/ranker/RESULTS.md`, `train/ranker/README.md`, `DATASETS.md`,
-`HANDOFF.md`. Production code: `~/code/spica`. Live state: `/srv/spica/state`.
+Companion docs: `train/ranker/RESULTS.md`, `train/ranker/README.md`, `DATASETS.md`.
+Production code: `$PROJECT`. Live state: `$SPICA_STATE`.
 
 ---
 
 ## 0. Diagnosis (why this plan)
 
-**Production (`/srv/spica/config/stations.json`, `spica/picker/rank.py`).** `all` ranks the
+**Production (`$SPICA_CONFIG/stations.json`, `spica/picker/rank.py`).** `all` ranks the
 whole library (~4,762 candidates), subtracts heuristic penalties, takes a diverse top-16,
 samples at temp 0.5. `alt` is a tight alt/indie corridor (~1,145). Direction groups are
 deprecated. Active penalties: `year`, `artist`, `transition`.
@@ -25,7 +25,7 @@ deprecated. Active penalties: `year`, `artist`, `transition`.
 `8.0 × max(0, max(|Δenergy|,|Δvalence|) − 0.15)`, from the on-air track at pick time, on
 tagger-predicted attributes.
 
-**Ledger analysis (`/srv/spica/state/history`, matched by pick id+time, classified by
+**Ledger analysis (`$SPICA_STATE/history`, matched by pick id+time, classified by
 `reason`, tags from `analysis.db`).** Audible jump from preceding track:
 
 | station | source | n | max(ΔE,ΔV) mean | p90 | frac >0.3 | frac >0.4 |
@@ -83,28 +83,28 @@ though `data/data/source/` is empty (KEXP/Deezer/BBC/WXYC tables were deleted af
 
 **AB vectors (key/HPCP/MFCC) are NOT on HF** — only in the AB cache. Sources checked:
 - Local cache `data/data/ab/lowlevel_cache.sqlite` (486,011 payloads): 86.4% of v9.
-- `/media/spica-cache/ab/lowlevel_cache.sqlite` (28 G, on the media volume): all
+- `$SPICA_CACHE/ab/lowlevel_cache.sqlite` (28 G, on the media volume): all
   non-NTS sources ~99–100%; **NTS 40%** (its 35.2% shared-with-another-source mbids are all
   present; NTS-exclusive are ~16% present). AB dump CSVs in
-  `/media/spica-cache/spica-transition-dumps/ab-lowlevel-features` (tonal/rhythm/lowlevel,
+  `$SPICA_CACHE/spica-transition-dumps/ab-lowlevel-features` (tonal/rhythm/lowlevel,
   with `key_key`/`key_scale`) cover only ~35% of the still-missing NTS-exclusive ones.
 - Net: **~half of NTS-exclusive recordings are absent from every local AB source**;
   fill by re-fetching from the AB API (batched, `ab_lowlevel_extra.py`).
 - The v9 catalogue itself has **0% null lowlevel scalars for every source incl NTS** (its
   scalars were built from a fuller cache), so only vector recovery is affected.
-- `/media/spica-cache/spica/tables/lowlevel_extra.parquet` (108,479 rows × 378) is the
+- `$SPICA_CACHE/spica/tables/lowlevel_extra.parquet` (108,479 rows × 378) is the
   cached-but-unflattened numeric set to merge (§Workstream B step 1).
 
-**Desktop is ONLINE as needed** (`wakeonlan d8:5e:d3:4c:17:2c` from the server; verify
-`ssh rafael@desktop`). It holds the RTX 3090 but **not** the repo or data — the data box is
+**Desktop is ONLINE as needed** (`wakeonlan <wol-mac>` from the server; verify
+`ssh <gpu-host>`). It holds the RTX 3090 but **not** the repo or data — the data box is
 the server's `/media` volume. Heavy training must run on the desktop
-(`HANDOFF.md`: no heavy training on the 14 GB server). No passwordless sudo on desktop.
+(no heavy training on the 14 GB server). No passwordless sudo on desktop.
 
 **Machine routing.**
 - Server (14 GB): HF download, `prepare`/`splits` (peak ~1 GB row-group), teacher graph
   build + PMI/SVD (sparse), ledger replay, flow-eval harness, feature audit. No training.
 - Desktop (RTX 3090): all model training (baseline repro, distillation, ablations).
-  `[USER]` must wake it (WoL MAC `d8:5e:d3:4c:17:2c`) and confirm `ssh rafael@desktop`.
+  `[USER]` must wake it (WoL MAC `<wol-mac>`) and confirm `ssh <gpu-host>`.
   No passwordless sudo on desktop — ask the user for any sudo there.
 
 **Env vars (set in every shell).**
@@ -183,8 +183,8 @@ uses these, never the stale local prep/output.
 
 **Goal.** The product metric, replacing R@1 selection.
 
-**Inputs.** `/srv/spica/state/{index.db,analysis.db,history/*.jsonl}`; station rules from
-`/srv/spica/config/stations.json`; `$SPICA_PREP` catalogue; a model checkpoint.
+**Inputs.** `$SPICA_STATE/{index.db,analysis.db,history/*.jsonl}`; station rules from
+`$SPICA_CONFIG/stations.json`; `$SPICA_PREP` catalogue; a model checkpoint.
 
 **Spec (`train/ranker/flow_eval.py`, new).**
 - Snapshot the `all` and `alt` libraries: candidate rows = station rules minus live guards,
@@ -332,7 +332,7 @@ embedding as an inference input — that leaks ID and breaks cold-start.)
 
 ## Workstream E — production guard fixes (cheap, independent, can ship first)
 
-Spica-side (`~/code/spica`), validated by ledger replay against A. Buys time while C/D run.
+Spica-side (`$PROJECT`), validated by ledger replay against A. Buys time while C/D run.
 
 - **Anchor blindness**: guard is computed at pick time, but rotation/standby/queue shifts
   the audible predecessor (worst alt ranker jump 0.40 had a `fallback_rotation` prev).
@@ -417,11 +417,11 @@ Spica-side (`~/code/spica`), validated by ledger replay against A. Buys time whi
 - Model/encoder: `train/ranker/models/{ranker,encoder}.py` (encoder has NO high-level block),
   `train/ranker/config.py`. Trainer/eval: `train/ranker/{train,eval,succ_eval,rank_library}.py`.
 - Dropped scalars: `train/ranker/lowlevel_dropped.csv` (150 rows).
-- Production: `~/code/spica/spica/picker/{rank,penalties}.py`,
-  `/srv/spica/config/stations.json`, `/srv/spica/state/{analysis.db,index.db,history/}`.
-- Desktop: `ssh rafael@desktop` (GPU box; wake with `wakeonlan d8:5e:d3:4c:17:2c`),
+- Production: `$PROJECT/spica/picker/{rank,penalties}.py`,
+  `$SPICA_CONFIG/stations.json`, `$SPICA_STATE/{analysis.db,index.db,history/}`.
+- Desktop: `ssh <gpu-host>` (GPU box; wake with `wakeonlan <wol-mac>`),
   RTX 3090. No repo/data there; no passwordless sudo.
-- Data box: `/media` (`media-vg/media`): `/media/spica-cache/{ab,mb,spica,tables,spica-transition-dumps}`.
+- Data box: `/media` (`media-vg/media`): `$SPICA_CACHE/{ab,mb,spica,tables,spica-transition-dumps}`.
 
 **Reproduce the ledger analysis.** Match each aired pick in `history/<station>.jsonl` to its
 pick entry in `history/<station>.picks.jsonl` by id and latest pick time ≤ air time;

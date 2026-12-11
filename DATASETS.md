@@ -53,7 +53,7 @@ previous one joined with more data:
 | `output/tracks.parquet` | track | source-keyed metadata, MB year, genres |
 | `output/tracks_unresolved.parquet` | track | failed MBID resolution — the join worklist |
 | `output/transitions.parquet` | adjacent pair | sequence membership, no split |
-| `output/features/tracks.parquet` | recording | the above, plus 71 high-level and 527 lowlevel dims |
+| `output/features/tracks.parquet` | recording | the above, plus 527 lowlevel dims and 133 vector means |
 | `output/features/transitions.parquet` | adjacent pair | sequences broken at missing features, split assigned |
 | `output/context/{train,val,test}.parquet` | position | context window + positive |
 
@@ -113,13 +113,13 @@ previous one joined with more data:
 - Kept for a source that carries only an album id (The Current used to). KEXP
   resolves by recording MBID and Deezer by ISRC, so neither needs it
 
-### `source/ab/highlevel_full.parquet`
+### `source/ab/highlevel_full.parquet` (retired)
 
-- Producer: `ab.ab_highlevel`
-- Input: AcousticBrainz high-level API, batched by 25 MBIDs
-- Output: MBIDs × 71 dimensions (18 classifiers)
-- Cache: `data/ab/highlevel_cache.sqlite`
-- Missing MBIDs are absent; no imputation
+The 71 high-level classifier dims are no longer part of the build: they were
+model input until `v9-nohl`, and their only remaining use was artist/genre
+negative mining, which has been removed. `ab.ab_highlevel` and the cache are
+gone; published `v9` artefacts still carry `hl_*` columns. Rebuilding the
+catalogue from this tree produces `ll_*` only.
 
 ### `source/ab/lowlevel_full.parquet`
 
@@ -241,7 +241,14 @@ previous one joined with more data:
   Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
-  `genres`), 71 `hl_*` high-level dims, 527 `ll_*` lowlevel dims
+  `genres`), 527 `ll_*` lowlevel dims, and the **133 vector means** the ranker
+  reads (`mfcc` 13, `gfcc` 13, `barkbands` 27, `erbbands` 40, `melbands` 40),
+  joined from `ab/lowlevel_vectors.parquet`. 668 columns in total
+- A track survives only if its MBID has a lowlevel vector. A missing vector block
+  does not drop the track: the trainer zeroes it and flags it
+- The 71 `hl_*` high-level classifiers are **not** in this build. They were model
+  input until `v9-nohl`, and their only other use (artist/genre negative mining)
+  was removed with the `ab_highlevel` module
 - Year is the MusicBrainz earliest-official release year where one exists, else
   the source-reported release year (KEXP `release_date`, WXYC `release_year`),
   else null. Album is carried here; the context rows do not include it
@@ -261,8 +268,10 @@ previous one joined with more data:
 
 - Producer: `dataset.context_features`
 - Input: feature transitions + feature tracks
-- One row per position: up to 6 preceding tracks (`ctx`) and the positive next
-  track (`pos`), with ids, years and genres for both
+- One row per position: up to 6 preceding tracks (`ctx_ids`) and the positive
+  next track (`pos_id`), with ids, years and genres for both
+- No feature vectors: the catalogue holds them once and the trainer joins through
+  `ctx_pool`/`pos_pool`, so context rows stay ids-and-metadata only
 - No negatives are materialised: mining them is the trainer's job
 - Context is truncated at the first track missing from the catalogue; a track
   lacking artist or title drops the row
@@ -312,6 +321,33 @@ uv run --project data python -m data.transitions.build.context_features    # -> 
 Deezer export, and both are gone; it appends BBC to the assembled tables instead.
 A programming run breaks wherever `gap_next` is missing or outside [-2, 120]s.
 
+### `rebuild_features.sh`
+
+The five stages above are also wrapped in one script, in the order they must run:
+
+```sh
+./rebuild_features.sh                  # all stages
+SKIP_RESOLVE=1 ./rebuild_features.sh   # reuse an existing tracks_resolved.parquet
+PYTHON=/path/to/python ./rebuild_features.sh
+```
+
+`fill_years` sits between the `cp` and `build_features`; skipping it costs most of
+the catalogue its year, because the resolved table only carries source-reported
+years. `recover_source_years` is **not** part of the chain: it only repaired years
+the old `fill_years` had discarded, and recovers nothing from a clean rebuild.
+
+Fingerprint of the current build — compare after a rebuild:
+
+| | |
+|---|---:|
+| catalogue (`output/features/tracks.parquet`) | 405,030 rows x 668 columns (527 `ll_`, 133 vectors) |
+| catalogue rows with a year | 396,914 |
+| context rows | 859,865 (train 604,264 / val 170,930 / test 84,671) |
+
+Canonical copies on the server: `data/data/output/{features,context}` for the
+tables, and the training arrays at `$SPICA_PREP`
+(schema `ll527-vec133-v1`).
+
 The sources themselves are fetched with per-module CLIs, each resuming from its
 SQLite cache: `python -m data.transitions.sources.kexp --end <play offset>` and
 `python -m data.transitions.sources.deezer` for the two API sources, and the
@@ -323,8 +359,7 @@ Upstream MB and AB tables, run once per dump:
 - `uv run --project data python -m data.common.mb.mb_recordings`
 - `uv run --project data python -m data.common.mb.mb_years`
 - `uv run --project data python -m data.common.mb.mb_genres`
-- `uv run --project data python -m data.common.ab.ab_highlevel fetch` / `build`
 - `uv run --project data python -m data.common.ab.ab_lowlevel fetch`
 - `uv run --project data python -m data.common.ab.flatten_lowlevel`
 
-Dumps default to `/media/spica-cache/spica-transition-dumps`; override with `SPICA_DUMP_DIR`.
+Dumps default to `~/spica-dumps`; override with `SPICA_DUMP_DIR`.

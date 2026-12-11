@@ -59,13 +59,11 @@ class SplitData(Dataset):
         self.meta = load_meta(prep)
         self.year_mean = float(self.meta["year_mean"])
         self.year_std = float(self.meta["year_std"])
-        self.ctx_ab = np.load(self.dir / "ctx_ab.f32.npy", mmap_mode="r")
         self.ctx_artist = np.load(self.dir / "ctx_artist.i32.npy", mmap_mode="r")
         self.ctx_year = np.load(self.dir / "ctx_year.i16.npy", mmap_mode="r")
         self.ctx_genre = np.load(self.dir / "ctx_genre.u8.npy", mmap_mode="r")
         self.ctx_len = np.load(self.dir / "ctx_len.u8.npy", mmap_mode="r")
         self.ctx_pool = np.load(self.dir / "ctx_pool.i32.npy", mmap_mode="r")
-        self.pos_ab = np.load(self.dir / "pos_ab.f32.npy", mmap_mode="r")
         self.pos_artist = np.load(self.dir / "pos_artist.i32.npy", mmap_mode="r")
         self.pos_year = np.load(self.dir / "pos_year.i16.npy", mmap_mode="r")
         self.pos_genre = np.load(self.dir / "pos_genre.u8.npy", mmap_mode="r")
@@ -108,14 +106,12 @@ class SplitData(Dataset):
             pos_artist = int(self.artist_remap[pos_artist])
         n = int(self.ctx_len[i])
         return {
-            "ctx_ab": torch.from_numpy(np.array(self.ctx_ab[i])),
             "ctx_artist": torch.from_numpy(ctx_artist),
             "ctx_year": year_features(self.ctx_year[i], self.year_mean, self.year_std),
             "ctx_genre": torch.from_numpy(unpack_genre(np.array(self.ctx_genre[i]))),
             "ctx_lowlevel": self.lowlevel_of(np.asarray(self.ctx_pool[i])),
             "ctx_pool": torch.from_numpy(np.array(self.ctx_pool[i], dtype=np.int64)),
             "ctx_len": torch.tensor(n, dtype=torch.long),
-            "pos_ab": torch.from_numpy(np.array(self.pos_ab[i])),
             "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
             "pos_year": year_features(np.array([self.pos_year[i]]),
                                       self.year_mean, self.year_std)[0],
@@ -135,7 +131,6 @@ class PoolData:
 
     def __init__(self, prep: Path | None = None):
         path = (prep or config.PREP) / "pool"
-        self.ab = np.load(path / "ab.f32.npy", mmap_mode="r")
         self.artist = np.load(path / "artist.i32.npy", mmap_mode="r")
         self.year = np.load(path / "year.i16.npy", mmap_mode="r")
         self.genre = np.load(path / "genre.u8.npy", mmap_mode="r")
@@ -155,7 +150,6 @@ class PoolData:
     def batch(self, idx: np.ndarray) -> dict:
         year = year_features(self.year[idx], self.year_mean, self.year_std).numpy()
         out = {
-            "ab": torch.from_numpy(np.array(self.ab[idx])),
             "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),
             "year": torch.from_numpy(year),
             "genre": torch.from_numpy(unpack_genre(np.array(self.genre[idx]))),

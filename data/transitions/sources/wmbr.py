@@ -31,7 +31,7 @@ from data.common import config
 from . import wmbr_store
 
 BASE = "https://track-blaster.com/wmbr/"
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 CONCURRENCY = 6
 INDEX_PAGE = re.compile(r"playlist\.php\?id=(\d+)")
 TOTAL_PAGES = re.compile(r"page \d+ of (\d+)")

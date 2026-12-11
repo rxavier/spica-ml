@@ -17,7 +17,7 @@ import httpx
 from . import kexp_store
 
 API = "https://api.kexp.org/v2/plays/"
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 PAGE = 100
 CONCURRENCY = 8
 

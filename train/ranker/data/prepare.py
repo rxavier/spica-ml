@@ -35,8 +35,6 @@ from .. import config
 
 SPLIT_COLUMNS = [
     "source",
-    "ctx",
-    "pos",
     "ctx_artist",
     "pos_artist",
     "ctx_year",
@@ -62,6 +60,8 @@ TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
 # (hpcp/thpcp) was tried first and gave nothing; these are the timbre/spectral
 # envelopes, which as raw cosine-to-context are 4-5x chance on their own (the
 # 377's own summaries are 1.7x), i.e. the strongest buried signal.
+# Mirror of VECTOR_NAMES in data/transitions/build/build_features.py: the data
+# and train projects must not import each other, so change BOTH together.
 VECTOR_PREFIXES = ("mfcc", "gfcc", "barkbands", "erbbands", "melbands")
 VECTOR_DIMS = {"mfcc": 13, "gfcc": 13, "barkbands": 27, "erbbands": 40, "melbands": 40}
 VECTOR_SOURCE = Path(os.environ.get(
@@ -325,17 +325,23 @@ def write_vectors(meta: dict, pool_ids: list[str]) -> None:
     the released lowlevel contract stays byte-identical, each group can be
     ablated, and the block is standardised on its own.
     """
-    if not VECTOR_SOURCE.exists():
-        meta["vectors"] = {"columns": [], "missing": "source absent"}
-        print(f"  vectors: source absent ({VECTOR_SOURCE})", flush=True)
-        return
     import polars as pl
 
     cols = [f"{p}_{i:02d}" for p in VECTOR_PREFIXES for i in range(VECTOR_DIMS[p])]
     mbids = [i.split(":", 1)[1] if ":" in i else i for i in pool_ids]
-    df = (pl.scan_parquet(VECTOR_SOURCE).select(["mbid", *cols])
-          .filter(pl.col("mbid").is_in(mbids)).collect())
-    by = {r[0]: r[1:] for r in df.iter_rows()}
+    catalogue_cols = set(pl.scan_parquet(TRACKS_FILE).collect_schema().names())
+    if all(c in catalogue_cols for c in cols):
+        # The catalogue already carries the block (build_features joined it).
+        df = (pl.scan_parquet(TRACKS_FILE).select(["mbid", *cols]).collect())
+        by = {r[0]: r[1:] for r in df.iter_rows()}
+    elif VECTOR_SOURCE.exists():
+        df = (pl.scan_parquet(VECTOR_SOURCE).select(["mbid", *cols])
+              .filter(pl.col("mbid").is_in(mbids)).collect())
+        by = {r[0]: r[1:] for r in df.iter_rows()}
+    else:
+        meta["vectors"] = {"columns": [], "missing": "source absent"}
+        print(f"  vectors: source absent ({VECTOR_SOURCE})", flush=True)
+        return
     out = np.zeros((len(mbids), len(cols)), dtype=np.float32)
     have = np.zeros(len(mbids), dtype=bool)
     for i, m in enumerate(mbids):
@@ -378,16 +384,9 @@ def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list
     path = config.PREP / "pool"
     path.mkdir(parents=True, exist_ok=True)
     pf = pq.ParquetFile(TRACKS_FILE)
-    ab_names = [n for n in pf.schema_arrow.names if n.startswith("hl_")]
-    if len(ab_names) != config.AB_DIM:
-        raise ValueError(f"expected {config.AB_DIM} hl_ columns, found {len(ab_names)}")
-    meta["ab_names"] = ab_names
 
-    t = pq.read_table(TRACKS_FILE, columns=POOL_COLUMNS + ab_names)
+    t = pq.read_table(TRACKS_FILE, columns=POOL_COLUMNS)
     rows = t.num_rows
-    ab = np.empty((rows, config.AB_DIM), dtype=np.float32)
-    for j, name in enumerate(ab_names):
-        ab[:, j] = t.column(name).to_numpy(zero_copy_only=False)
 
     artist_ids = index_into(norm_artist(t.column("artist").combine_chunks()), artists) + 1
     year = safe_year(t.column("year").to_numpy(zero_copy_only=False))
@@ -395,7 +394,6 @@ def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list
     genre = pack_genres(np.arange(rows), g_lengths, genre_ids(g_values, genres), rows)
     sources = t.column("source").to_pylist()
 
-    np.save(path / "ab.f32.npy", ab)
     np.save(path / "artist.i32.npy", np.maximum(artist_ids, 0).astype(np.int32))
     np.save(path / "year.i16.npy", year)
     np.save(path / "genre.u8.npy", genre)
@@ -426,13 +424,11 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         return np.lib.format.open_memmap(out / name, mode="w+", dtype=dtype, shape=shape)
 
     arr = {
-        "ctx_ab": mm("ctx_ab.f32.npy", np.float32, (n, config.N_CTX, config.AB_DIM)),
         "ctx_artist": mm("ctx_artist.i32.npy", np.int32, (n, config.N_CTX)),
         "ctx_year": mm("ctx_year.i16.npy", np.int16, (n, config.N_CTX)),
         "ctx_genre": mm("ctx_genre.u8.npy", np.uint8, (n, config.N_CTX, config.GENRE_STRIDE)),
         "ctx_len": mm("ctx_len.u8.npy", np.uint8, (n,)),
         "ctx_pool": mm("ctx_pool.i32.npy", np.int32, (n, config.N_CTX)),
-        "pos_ab": mm("pos_ab.f32.npy", np.float32, (n, config.AB_DIM)),
         "pos_artist": mm("pos_artist.i32.npy", np.int32, (n,)),
         "pos_year": mm("pos_year.i16.npy", np.int16, (n,)),
         "pos_genre": mm("pos_genre.u8.npy", np.uint8, (n, config.GENRE_STRIDE)),
@@ -452,15 +448,9 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
     for i in range(pf.metadata.num_row_groups):
         t = pf.read_row_group(i, columns=SPLIT_COLUMNS)
         rows = t.num_rows
-        ctx_counts, ctx_lists = flatten_nested(t.column("ctx"))
 
-        ctx_ab = scatter_rows(
-            ctx_counts, flattened_values(ctx_lists).to_numpy().reshape(-1, config.AB_DIM),
-            config.N_CTX,
-        )
-        _, pos_values = flatten_list(t.column("pos"))
-        pos_ab = pos_values.to_numpy(zero_copy_only=False).reshape(rows, config.AB_DIM)
-
+        # per-row context length, from the id list (vectors are no longer stored)
+        ctx_counts, _ = flatten_list(t.column("ctx_ids"))
         a_counts, a_values = flatten_list(t.column("ctx_artist"))
         ctx_artist = scatter_rows(a_counts, index_into(norm_artist(a_values), artists) + 1,
                                   config.N_CTX)
@@ -484,7 +474,6 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         pos_pool = index_into(t.column("pos_id").combine_chunks(), pool_ids)
 
         sl = slice(pos, pos + rows)
-        arr["ctx_ab"][sl] = ctx_ab
         arr["ctx_artist"][sl] = np.maximum(ctx_artist, 0)
         arr["ctx_year"][sl] = ctx_year
         arr["ctx_genre"][sl] = ctx_genre
@@ -500,7 +489,6 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         if pool_vectors is not None:
             arr["ctx_vectors"][sl] = pool_vectors[np.maximum(ctx_pool, 0)]
             arr["pos_vectors"][sl] = pool_vectors[np.maximum(pos_pool, 0)]
-        arr["pos_ab"][sl] = pos_ab
         arr["pos_artist"][sl] = np.maximum(pos_artist, 0)
         arr["pos_year"][sl] = pos_year
         arr["pos_genre"][sl] = pos_genre

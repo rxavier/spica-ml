@@ -142,10 +142,12 @@ python -m data.common.ab.lowlevel_vectors --shard 0 --shards 4   # per shard, th
 python -m data.common.ab.lowlevel_vectors --merge                # -> lowlevel_vectors.parquet
 ```
 
-The block is published with the dataset as `features/lowlevel_vectors.parquet`
-(527,214 recordings, 240 columns), so a fresh checkout needs no extraction and no
-AB cache for it. `prepare` reads it from `SPICA_AB_VECTORS`, which defaults to
-`data/data/ab/lowlevel_vectors.parquet`; point it at the downloaded file:
+The block now ships inside the dataset's catalogue
+(`features/tracks.parquet`), joined by `build_features`, so a fresh checkout needs
+no extraction and no AB cache for it. `prepare` reads it from the catalogue and
+only falls back to `SPICA_AB_VECTORS` (default
+`data/data/ab/lowlevel_vectors.parquet`) for catalogues built before that join.
+The full 240-column file is a build input and is not published.
 writes `pool/vectors.f32.npy` plus per-split `ctx/pos_vectors`, and standardises
 with statistics from **training rows only**. The selected groups are
 `VECTOR_PREFIXES` in `prepare.py`; the current set is the timbre envelope
@@ -210,7 +212,7 @@ CPU and CUDA on identical data — so prefer `hit@10/32/100` and the median rank
 comparisons.
 
 `flow_eval` is different again: it scores the recorded play ledger of the live
-station (`/srv/spica/state`) on the tagger attributes, for judging production
+station (`$SPICA_STATE`) on the tagger attributes, for judging production
 behaviour rather than model quality.
 
 ### Library scale

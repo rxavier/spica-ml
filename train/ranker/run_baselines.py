@@ -13,7 +13,7 @@ from . import config
 from . import eval as evaluate
 from .data.dataset import SplitData
 
-METHODS = ("random", "popularity", "ab_cosine")
+METHODS = ("random", "popularity", "ll_cosine")
 
 
 def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
@@ -32,7 +32,7 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
     out = []
     seen = 0
     for batch in loader:
-        n = batch["pos_ab"].shape[0]
+        n = batch["pos_artist"].shape[0]
         batch_rows = rows[seen: seen + n]
         seen += n
         if method == "random":
@@ -49,15 +49,17 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
             s = np.column_stack([plays[np.maximum(true_ids, 0)],
                                  plays[np.maximum(cand_ids, 0)]])
         else:
-            pool_ab = np.load(config.PREP / "pool" / "ab.f32.npy", mmap_mode="r")
-            ctx = np.asarray(data.ctx_ab)[batch_rows].astype(np.float32)
+            ll = np.asarray(data.lowlevel, dtype=np.float32)
+            ll = np.clip((ll - data.ll_mean) / data.ll_std, -10.0, 10.0)
+            ctx = np.asarray(data.ctx_pool)[batch_rows]
             clen = np.asarray(data.ctx_len)[batch_rows]
             m = (np.arange(config.N_CTX)[None, :] < clen[:, None]).astype(np.float32)
-            mean = (ctx * m[..., None]).sum(1) / np.clip(m.sum(1, keepdims=True), 1, None)
+            ctx_ll = ll[np.maximum(ctx, 0)]
+            mean = (ctx_ll * m[..., None]).sum(1) / np.clip(m.sum(1, keepdims=True), 1, None)
             unit = lambda x: x / np.clip(np.linalg.norm(x, axis=-1, keepdims=True), 1e-9, None)
             s = np.column_stack([
-                (unit(np.asarray(pool_ab[np.maximum(true_ids, 0)])) * unit(mean)).sum(-1),
-                (unit(np.asarray(pool_ab[np.maximum(cand_ids, 0)])) * unit(mean)[:, None, :]).sum(-1),
+                (unit(ll[np.maximum(true_ids, 0)]) * unit(mean)).sum(-1),
+                (unit(ll[np.maximum(cand_ids, 0)]) * unit(mean)[:, None, :]).sum(-1),
             ])
         own = cand_ids == true_ids[:, None]
         s[:, 1:] = np.where(own, -np.inf, s[:, 1:])

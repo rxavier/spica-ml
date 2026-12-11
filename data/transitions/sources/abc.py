@@ -22,7 +22,7 @@ from data.common import config
 
 from . import abc_store
 
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 API = "https://music.abcradio.net.au/api/v1/plays/search.json"
 STATION = "triplej"
 PAGE = 100

@@ -28,7 +28,7 @@ from data.common import config
 
 from . import bbc_store
 
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 BASE = "https://www.bbc.co.uk"
 # Station pids. 6 Music is the indie/alternative station; 1Xtra carries
 # hip-hop/R&B and the Asian Network carries South Asian music, which the rest

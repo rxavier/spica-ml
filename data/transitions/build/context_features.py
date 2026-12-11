@@ -9,17 +9,18 @@ Earlier revisions shipped 15 negatives per row, drawn uniformly over the distinc
 tracks of a source and, for the hard types, chosen as the *farthest* tracks in
 standardised AB space. Both decisions skewed the task: positives are
 frequency-weighted while negatives were not, and the farthest-in-group negatives
-were trivially separable.
+were trivially separable. Artist/genre negative mining is gone.
+
+This stage emits ids and metadata only. The per-track feature vectors live once,
+in ``tracks.parquet``; the trainer joins them through ``ctx_pool``/``pos_pool``,
+so nothing here has to decode 527 lowlevel columns.
 """
 
 from __future__ import annotations
 
-import json
-import re
 from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
 import polars as pl
 
 from data.common import config
@@ -28,38 +29,23 @@ SRC = config.FEATURES
 OUT = config.CONTEXT
 
 
-def artist_key(s):
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-
-
-def genre_key(s):
-    return (s or "").strip().lower()
-
-
 def load():
-    # Only the high-level block is needed here; the catalogue also carries 527
-    # lowlevel dims, which are not worth decoding to build contexts.
-    cols = [c for c in pl.scan_parquet(SRC / "tracks.parquet").collect_schema().names()
-            if c.startswith("hl_")]
+    """The catalogue, keyed by id. Membership here is the only adjacency gate:
+    ``tracks.parquet`` already contains exactly the tracks with lowlevel features."""
     tk = pl.read_parquet(SRC / "tracks.parquet",
-                         columns=["id", "artist", "title", "year", "genres"] + cols)
-    feats = {}
+                         columns=["id", "artist", "title", "year", "genres"])
     info = {}
     for r in tk.iter_rows(named=True):
-        v = [r[c] for c in cols]
-        if any(x is None for x in v):
-            continue
         # a missing year is a metadata gap, not a reason to break the sequence
         if not r.get("artist") or not r.get("title"):
             continue
-        feats[r["id"]] = np.asarray(v, np.float32)
         info[r["id"]] = {
             "artist": r["artist"],
             "title": r["title"],
             "year": int(r["year"]) if r.get("year") is not None else None,
             "genres": [g for g in (r.get("genres") or []) if g],
         }
-    return tk, cols, feats, info
+    return info
 
 
 def run(context=6, seed=42, src=None, out=None, chunk=20000):
@@ -68,7 +54,7 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
         SRC = Path(src)
     if out:
         OUT = Path(out)
-    tk, cols, feats, info = load()
+    info = load()
     tr = pl.read_parquet(SRC / "transitions.parquet")
     by = defaultdict(list)
     for r in tr.iter_rows(named=True):
@@ -94,11 +80,11 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
         tids = [rows[0]["prev_id"]] + [r["next_id"] for r in rows]
         for k in range(1, len(tids)):
             pos = tids[k]
-            if pos not in feats or tids[k - 1] not in feats:
+            if pos not in info or tids[k - 1] not in info:
                 continue
             ctx = []
             for j in range(k - 1, max(-1, k - 1 - context), -1):
-                if tids[j] not in feats:
+                if tids[j] not in info:
                     break
                 ctx.append(tids[j])
             ctx = ctx[::-1]
@@ -109,8 +95,6 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
                     "source": source,
                     "sequence_id": seq,
                     "split": split,
-                    "ctx": [feats[x] for x in ctx],
-                    "pos": feats[pos],
                     "ctx_ids": ctx,
                     "pos_id": pos,
                     "ctx_len": len(ctx),
@@ -129,7 +113,6 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
     for s in list(buffers):
         flush(s)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "features.json").write_text(json.dumps(cols))
     for split in ("train", "val", "test"):
         ps = parts.get(split, [])
         if ps:

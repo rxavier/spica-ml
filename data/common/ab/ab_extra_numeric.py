@@ -36,7 +36,7 @@ def main() -> None:
     ap.add_argument("--known", required=True, help="parquet of MBIDs with features already")
     ap.add_argument("--meta", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--parts", default="/tmp/opencode/extra_parts")
+    ap.add_argument("--parts", default="/tmp/spica-extra-parts")
     args = ap.parse_args()
 
     meta = json.loads(Path(args.meta).read_text())

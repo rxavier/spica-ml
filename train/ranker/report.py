@@ -37,19 +37,27 @@ def _unit(x: np.ndarray) -> np.ndarray:
     return x / np.clip(np.linalg.norm(x, axis=-1, keepdims=True), 1e-9, None)
 
 
+def _lowlevel_space(pool: PoolData) -> np.ndarray:
+    """The 527 lowlevel dims, standardised with the catalogue statistics."""
+    ll = np.asarray(pool.lowlevel, dtype=np.float32)
+    return np.clip((ll - pool.ll_mean) / pool.ll_std, -10.0, 10.0)
+
+
 def _context_means(data: SplitData, rows: np.ndarray) -> np.ndarray:
-    ctx = np.asarray(data.ctx_ab)[rows].astype(np.float32)
+    ctx = np.asarray(data.ctx_pool)[rows]
     clen = np.asarray(data.ctx_len)[rows]
     m = (np.arange(config.N_CTX)[None, :] < clen[:, None]).astype(np.float32)
-    return _unit((ctx * m[..., None]).sum(1) / np.clip(m.sum(1, keepdims=True), 1, None))
+    ll = np.asarray(data.lowlevel[np.maximum(ctx, 0)], dtype=np.float32)
+    ll = np.clip((ll - data.ll_mean) / data.ll_std, -10.0, 10.0)
+    return _unit((ll * m[..., None]).sum(1) / np.clip(m.sum(1, keepdims=True), 1, None))
 
 
-def _sample_group(rng, pool_rows, pos_pool, pool_ab, mean, band, want):
+def _sample_group(rng, pool_rows, pos_pool, pool_vec, mean, band, want):
     """Rows whose positives sit in ``band`` of cosine similarity to this context."""
     picked = []
     for _ in range(4):
         draw = rng.choice(pool_rows, size=min(2048, max(64, 32 * want)), replace=True)
-        cos = _unit(pool_ab[pos_pool[draw]]) @ mean
+        cos = _unit(pool_vec[pos_pool[draw]]) @ mean
         lo, hi = BANDS[band]
         ok = draw[(cos >= lo) & (cos < hi)]
         for row in ok:
@@ -70,12 +78,12 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
     rng = np.random.default_rng(seed)
 
     pos_pool = np.asarray(data.pos_pool)
-    pool_ab = np.asarray(pool.ab).astype(np.float32)
+    pool_vec = _lowlevel_space(pool)
     src = np.asarray(data.source)
     by_source = {int(c): rows_all[src[rows_all] == c] for c in np.unique(src[rows_all])}
 
     means = _context_means(data, rows_all)
-    pos_cos = (_unit(pool_ab[pos_pool[rows_all]]) * means).sum(-1)
+    pos_cos = (_unit(pool_vec[pos_pool[rows_all]]) * means).sum(-1)
     lo, hi = BANDS.get(shape, (-9.9, 9.9))
     eligible = np.flatnonzero((pos_cos >= lo) & (pos_cos < hi)) if shape in BANDS \
         else np.arange(len(rows_all))
@@ -99,7 +107,7 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
             got = []
             for band, want in plan.items():
                 if want:
-                    got.extend(_sample_group(rng, pool_rows, pos_pool, pool_ab, means[idx[i]],
+                    got.extend(_sample_group(rng, pool_rows, pos_pool, pool_vec, means[idx[i]],
                                              band, want))
             got = [g for g in got if pos_pool[g] != p][: k - 1]
             if len(got) < k - 1:
@@ -139,8 +147,8 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
         chunks.append(logits.float().cpu().numpy())
         # Same groups, scored by plain cosine to the context mean.
         cos_scores = np.column_stack([
-            (_unit(pool_ab[pos_pool[rows]]) * means[idx]).sum(-1),
-            (_unit(pool_ab[cand_ids]) * means[idx][:, None, :]).sum(-1),
+            (_unit(pool_vec[pos_pool[rows]]) * means[idx]).sum(-1),
+            (_unit(pool_vec[cand_ids]) * means[idx][:, None, :]).sum(-1),
         ])
         cos_chunks.append(cos_scores)
 

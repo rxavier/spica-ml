@@ -61,7 +61,7 @@ def successor_sets(prep: Path, split: str) -> tuple[np.ndarray, list[np.ndarray]
 
 
 def cosine_spaces(prep: Path, meta: dict) -> dict:
-    ab = np.asarray(np.load(prep / "pool" / "ab.f32.npy", mmap_mode="r"), dtype=np.float32)
+    """Reference spaces for the successor metric, all on lowlevel."""
     ll = np.asarray(np.load(prep / "pool" / "lowlevel.f32.npy", mmap_mode="r"),
                     dtype=np.float32)
     ll = np.clip((ll - np.asarray(meta["lowlevel_mean"], np.float32))
@@ -70,8 +70,7 @@ def cosine_spaces(prep: Path, meta: dict) -> dict:
     def unit(x):
         return x / np.linalg.norm(x, axis=1, keepdims=True).clip(min=1e-6)
 
-    hl = unit((ab - ab.mean(0)) / ab.std(0).clip(min=1e-6))
-    return {"cos AB-71": hl, "cos both": unit(np.concatenate([hl, unit(ll)], 1))}
+    return {"cos ll": unit(ll)}
 
 
 def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,

@@ -16,14 +16,19 @@ ABC_DIR = DATA / "abc"
 WMBR_DIR = DATA / "wmbr"
 CADENCE_DIR = DATA / "cadence"
 # The 527 numeric lowlevel descriptors, keyed by MBID; joined into the catalogue
-# by build_features, so the published tracks.parquet carries both AB levels.
+# by build_features. This is the only AB level the model consumes, and the only
+# one the build ships.
 LOWLEVEL = AB_DIR / "lowlevel_numeric.parquet"
 LOWLEVEL_DIM = 527
+# The vector means (mfcc, gfcc, band means) the ranker reads beside the scalars,
+# keyed by MBID. Joined into the catalogue like the lowlevel block, so the
+# published tracks.parquet carries the whole model input.
+VECTORS = AB_DIR / "lowlevel_vectors.parquet"
 # The output tree, one directory per join:
 #   output/             assembled from the sources: source-keyed tracks, years, MBIDs
-#   output/features/    after joining AcousticBrainz; only tracks with all 71 dims
+#   output/features/    after joining AcousticBrainz; only tracks with a lowlevel vector
 #   output/context/     context/positive rows built from the feature transitions
 DATASET = DATA / "output"
 FEATURES = DATASET / "features"
 CONTEXT = DATASET / "context"
-DUMP_DIR = Path(os.environ.get("SPICA_DUMP_DIR", "/media/spica-cache/spica-transition-dumps"))
+DUMP_DIR = Path(os.environ.get("SPICA_DUMP_DIR", Path.home() / "spica-dumps")).expanduser()

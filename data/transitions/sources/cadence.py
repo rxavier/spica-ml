@@ -31,7 +31,7 @@ from data.common import config
 from . import cadence_store
 
 API = "https://cadence.nprstations.org/api/cadence/widget"
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 CONCURRENCY = 8
 # station code -> channelId; confirmed to return songs (KNKX is empty).
 CHANNELS = {

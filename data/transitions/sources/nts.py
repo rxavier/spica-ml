@@ -27,7 +27,7 @@ from data.common import config
 from . import nts_store
 
 API = "https://www.nts.live/api/v2"
-UA = "spica-transitions/0.1 (local research; contact: rafael@example.com)"
+UA = "spica-transitions/0.1 (local research)"
 PAGE = 12
 CONCURRENCY = 10
 SITEMAPS = ("https://www.nts.live/sitemap1.xml.gz", "https://www.nts.live/sitemap2.xml.gz")
