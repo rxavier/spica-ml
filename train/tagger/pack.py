@@ -40,8 +40,12 @@ def main() -> None:
     if d_in != expect:
         raise SystemExit(f"checkpoint takes {d_in} inputs, schema has {expect}")
     config = {
-        "model": {"d_in": d_in, "d_out": d_out, "hidden": hidden,
-                  "dropout": float(ckpt["args"]["dropout"])},
+        "model": {
+            "d_in": d_in,
+            "d_out": d_out,
+            "hidden": hidden,
+            "dropout": float(ckpt["args"]["dropout"]),
+        },
         "feature_columns": cols,
         "feature_mean": [float(v) for v in meta["lowlevel_mean"]],
         "feature_std": [float(v) for v in meta["lowlevel_std"]],
@@ -67,8 +71,12 @@ def main() -> None:
             m = res[t]
             rows += f"| {t} | {m['mae']:.3f} | {m['r2']:.3f} | {m['r']:.3f} |\n"
     readme = Path(__file__).parent / "MODEL_CARD.md"
-    card = readme.read_text().replace("{{METRICS}}", rows).replace(
-        "{{ROWS}}", str(len(cols))).replace("{{TARGETS}}", str(len(targets)))
+    card = (
+        readme.read_text()
+        .replace("{{METRICS}}", rows)
+        .replace("{{ROWS}}", str(len(cols)))
+        .replace("{{TARGETS}}", str(len(targets)))
+    )
     (out / "README.md").write_text(card)
     print(f"wrote {out}: {len(state)} tensors, {d_in} -> {hidden} -> {d_out}")
 

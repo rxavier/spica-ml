@@ -46,16 +46,19 @@ then gather features per batch. Expanding the vectors inline would materialise
 import polars as pl
 
 BASE = "hf://datasets/rxavier/spica-transitions"
-cat_ids = (pl.scan_parquet(f"{BASE}/features/tracks.parquet")
-             .select("id").with_row_index("pool"))        # id -> catalogue row
+cat_ids = (
+    pl.scan_parquet(f"{BASE}/features/tracks.parquet").select("id").with_row_index("pool")
+)  # id -> catalogue row
 train = pl.scan_parquet(f"{BASE}/context/train.parquet")
 
-ctx_pool = (train.select(pl.int_range(pl.len()).alias("row"), "ctx_ids")
-                 .explode("ctx_ids")
-                 .join(cat_ids, left_on="ctx_ids", right_on="id", how="left")
-                 .group_by("row", maintain_order=True).agg(pl.col("pool")))
-pos_pool = (train.select("pos_id")
-                 .join(cat_ids, left_on="pos_id", right_on="id", how="left"))
+ctx_pool = (
+    train.select(pl.int_range(pl.len()).alias("row"), "ctx_ids")
+    .explode("ctx_ids")
+    .join(cat_ids, left_on="ctx_ids", right_on="id", how="left")
+    .group_by("row", maintain_order=True)
+    .agg(pl.col("pool"))
+)
+pos_pool = train.select("pos_id").join(cat_ids, left_on="pos_id", right_on="id", how="left")
 ```
 
 That is ~0.5 s and ~350 MB: 604,264 rows, 1,135,497 context slots, no unmatched
@@ -64,9 +67,11 @@ ids. `ctx_pool` is a list of up to six integer positions into the catalogue.
 Read only the feature columns you need, once, and index it:
 
 ```python
-features = [c for c in pl.scan_parquet(f"{BASE}/features/tracks.parquet")
-              .collect_schema().names()
-            if c.startswith(("ll_", "mfcc_", "gfcc_", "barkbands_", "erbbands_", "melbands_"))]
+features = [
+    c
+    for c in pl.scan_parquet(f"{BASE}/features/tracks.parquet").collect_schema().names()
+    if c.startswith(("ll_", "mfcc_", "gfcc_", "barkbands_", "erbbands_", "melbands_"))
+]
 X = pl.read_parquet(f"{BASE}/features/tracks.parquet", columns=["id", *features])
 # 405,030 x 660 float32: about 1.1 GB resident
 ```

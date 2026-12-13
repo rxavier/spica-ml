@@ -83,8 +83,9 @@ def _index_url(page: int) -> str:
 async def fetch(max_pages: int | None = None, concurrency: int = CONCURRENCY) -> None:
     conn = wmbr_store.connect()
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA}, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         first = conn.execute("select body from index_pages where page=1").fetchone()
         if first:
             body = first["body"]
@@ -92,8 +93,10 @@ async def fetch(max_pages: int | None = None, concurrency: int = CONCURRENCY) ->
             body = await _get(client, _index_url(1))
             if body:
                 with conn:
-                    conn.execute("insert or replace into index_pages values (?,?,?)",
-                                 (1, int(time.time()), body))
+                    conn.execute(
+                        "insert or replace into index_pages values (?,?,?)",
+                        (1, int(time.time()), body),
+                    )
         total = int(TOTAL_PAGES.search(body).group(1)) if body and TOTAL_PAGES.search(body) else 1
         last = min(total, max_pages) if max_pages else total
 
@@ -107,8 +110,10 @@ async def fetch(max_pages: int | None = None, concurrency: int = CONCURRENCY) ->
             text = await _get(client, _index_url(page))
             if text:
                 with conn:
-                    conn.execute("insert or replace into index_pages values (?,?,?)",
-                                 (page, int(time.time()), text))
+                    conn.execute(
+                        "insert or replace into index_pages values (?,?,?)",
+                        (page, int(time.time()), text),
+                    )
             done[0] += 1
             if done[0] % 50 == 0:
                 print(f"  index {done[0]:,}/{len(todo):,}", flush=True)
@@ -129,8 +134,10 @@ async def fetch(max_pages: int | None = None, concurrency: int = CONCURRENCY) ->
             text = await _get(client, f"{BASE}playlist.php?id={pid}")
             if text:
                 with conn:
-                    conn.execute("insert or replace into playlists values (?,?,?)",
-                                 (pid, int(time.time()), text))
+                    conn.execute(
+                        "insert or replace into playlists values (?,?,?)",
+                        (pid, int(time.time()), text),
+                    )
             n[0] += 1
             if n[0] % 500 == 0:
                 print(f"  playlists {n[0]:,}/{len(todo_ids):,}", flush=True)
@@ -163,15 +170,18 @@ def _rows(body: str) -> tuple[str, str, list[dict]]:
         album = _clean(ALBUM.search(chunk).group(1)) if ALBUM.search(chunk) else ""
         stamp = ROW.search(chunk).group(1) if ROW.search(chunk) else ""
         year = RELEASE_YEAR.search(misc)
-        out.append({
-            "offset": int(dt.datetime.strptime(stamp, "%Y/%m/%d %H:%M:%S").timestamp())
-            if stamp else None,
-            "artist": artist,
-            "title": title,
-            "album": album or None,
-            "release_year": int(year.group(1)) if year else None,
-            "misc": misc or None,
-        })
+        out.append(
+            {
+                "offset": int(dt.datetime.strptime(stamp, "%Y/%m/%d %H:%M:%S").timestamp())
+                if stamp
+                else None,
+                "artist": artist,
+                "title": title,
+                "album": album or None,
+                "release_year": int(year.group(1)) if year else None,
+                "misc": misc or None,
+            }
+        )
     return show_id, programme, out
 
 
@@ -192,13 +202,29 @@ def build() -> None:
     """Assemble cached playlist pages into wmbr/plays.parquet."""
     conn = wmbr_store.connect()
     if conn.execute("select count(*) from plays").fetchone()[0]:
-        keys = ("pid", "airdate", "programme", "position", "offset", "duration", "gap_next",
-                "artist", "title", "release_year", "station_tags", "artist_mbid", "isrc")
-        rows = [dict(zip(keys, r), station="wmbr", album=None)
-                for r in conn.execute(
-                    "select playlist_id, airdate, programme, position, offset, null, gap_next, "
-                    "artist, title, release_year, null, null, null "
-                    "from plays order by airdate, playlist_id, position")]
+        keys = (
+            "pid",
+            "airdate",
+            "programme",
+            "position",
+            "offset",
+            "duration",
+            "gap_next",
+            "artist",
+            "title",
+            "release_year",
+            "station_tags",
+            "artist_mbid",
+            "isrc",
+        )
+        rows = [
+            dict(zip(keys, r), station="wmbr", album=None)
+            for r in conn.execute(
+                "select playlist_id, airdate, programme, position, offset, null, gap_next, "
+                "artist, title, release_year, null, null, null "
+                "from plays order by airdate, playlist_id, position"
+            )
+        ]
         conn.close()
         _write(rows)
         return
@@ -218,13 +244,25 @@ def build() -> None:
             else:
                 # no timestamps: order is still a real sequence (NTS case)
                 gap = 0
-            buf.append({
-                "station": "wmbr", "airdate": parsed["airdate"], "pid": pid,
-                "programme": parsed["programme"], "position": i, "offset": r["offset"],
-                "duration": None, "gap_next": gap, "artist": r["artist"],
-                "title": r["title"], "album": r["album"], "release_year": r["release_year"],
-                "station_tags": [], "artist_mbid": None, "isrc": None,
-            })
+            buf.append(
+                {
+                    "station": "wmbr",
+                    "airdate": parsed["airdate"],
+                    "pid": pid,
+                    "programme": parsed["programme"],
+                    "position": i,
+                    "offset": r["offset"],
+                    "duration": None,
+                    "gap_next": gap,
+                    "artist": r["artist"],
+                    "title": r["title"],
+                    "album": r["album"],
+                    "release_year": r["release_year"],
+                    "station_tags": [],
+                    "artist_mbid": None,
+                    "isrc": None,
+                }
+            )
         if len(buf) >= 100_000:
             part = config.WMBR_DIR / f"part-{n:04d}.parquet"
             pl.DataFrame(buf, infer_schema_length=None).write_parquet(part)
@@ -241,13 +279,15 @@ def build() -> None:
         print("no playlists cached yet")
         return
     out = config.WMBR_DIR / "plays.parquet"
-    pl.scan_parquet([str(p) for p in parts]).sort(
-        ["airdate", "pid", "position"]).sink_parquet(out)
+    pl.scan_parquet([str(p) for p in parts]).sort(["airdate", "pid", "position"]).sink_parquet(out)
     for p in parts:
         p.unlink()
     df = pl.read_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} playlists "
-          f"and {df['airdate'].n_unique():,} days", flush=True)
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} playlists "
+        f"and {df['airdate'].n_unique():,} days",
+        flush=True,
+    )
 
 
 def _write(rows: list[dict]) -> None:
@@ -278,12 +318,24 @@ def compact() -> None:
                 gap = nxt["offset"] - r["offset"]
             else:
                 gap = 0
-            buf.append((pid, parsed["airdate"], parsed["programme"], i, r["offset"], gap,
-                        r["artist"], r["title"], r["album"], r["release_year"], r["misc"]))
+            buf.append(
+                (
+                    pid,
+                    parsed["airdate"],
+                    parsed["programme"],
+                    i,
+                    r["offset"],
+                    gap,
+                    r["artist"],
+                    r["title"],
+                    r["album"],
+                    r["release_year"],
+                    r["misc"],
+                )
+            )
         if len(buf) >= 50_000:
             with conn:
-                conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)",
-                                 buf)
+                conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)", buf)
             buf = []
         n += 1
         if n % 5000 == 0:
@@ -306,8 +358,9 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(description="WMBR TrackBlaster playlists.")
     ap.add_argument("step", choices=["fetch", "build", "compact"])
-    ap.add_argument("--max-pages", type=int, default=None,
-                    help="only crawl the newest N index pages")
+    ap.add_argument(
+        "--max-pages", type=int, default=None, help="only crawl the newest N index pages"
+    )
     ap.add_argument("--concurrency", type=int, default=CONCURRENCY)
     args = ap.parse_args()
     if args.step == "fetch":

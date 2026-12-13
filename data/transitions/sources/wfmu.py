@@ -51,7 +51,8 @@ YEAR_LINK = re.compile(r'href="/playlists/([A-Za-z0-9]+?)(20\d\d)"')
 SHOW_ID = re.compile(r"/playlists/shows/(\d+)")
 HEADER_DATE = re.compile(
     r"(January|February|March|April|May|June|July|August|September|October|"
-    r"November|December)\s+(\d{1,2}),\s+(20\d\d)")
+    r"November|December)\s+(\d{1,2}),\s+(20\d\d)"
+)
 TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
 OFFSET = re.compile(r"starttime=(\d+):(\d\d):(\d\d)")
 BED = re.compile(r"^\s*Music behind DJ", re.I)
@@ -114,7 +115,7 @@ def parse_show(show_id: str, body: str) -> tuple[str | None, str, list[dict]]:
     month = dt.datetime.strptime(m.group(1), "%B").month
     airdate = dt.date(int(m.group(3)), month, int(m.group(2))).isoformat()
     programme = ""
-    t = re.search(r'<h1[^>]*>(.*?)</h1>', head, re.S)
+    t = re.search(r"<h1[^>]*>(.*?)</h1>", head, re.S)
     if t:
         programme = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", t.group(1)))).strip()
 
@@ -149,40 +150,50 @@ def parse_show(show_id: str, body: str) -> tuple[str | None, str, list[dict]]:
         if artist.lower().startswith("artist") and title.lower().startswith("track"):
             continue  # header row
         off = OFFSET.search(chunk)
-        rows.append({
-            "offset": int(off.group(1)) * 3600 + int(off.group(2)) * 60 + int(off.group(3))
-            if off else None,
-            "artist": artist,
-            "title": title,
-            "album": album,
-            "release_year": year,
-            "comments": comments,
-        })
+        rows.append(
+            {
+                "offset": int(off.group(1)) * 3600 + int(off.group(2)) * 60 + int(off.group(3))
+                if off
+                else None,
+                "artist": artist,
+                "title": title,
+                "album": album,
+                "release_year": year,
+                "comments": comments,
+            }
+        )
     # A show with no archive MP3 has no offsets at all: the order is still a real
     # sequence, so it is kept with gap 0 (the WMBR pre-2000 / NTS-older case).
     for a, b in zip(rows, rows[1:]):
-        a["gap_next"] = (b["offset"] - a["offset"]
-                         if a["offset"] is not None and b["offset"] is not None else 0)
+        a["gap_next"] = (
+            b["offset"] - a["offset"] if a["offset"] is not None and b["offset"] is not None else 0
+        )
     if rows:
         rows[-1]["gap_next"] = None
     return airdate, programme, rows
 
 
-async def fetch(start_year: int = FIRST_YEAR, end_year: int | None = None,
-                concurrency: int = CONCURRENCY, limit: int | None = None) -> None:
+async def fetch(
+    start_year: int = FIRST_YEAR,
+    end_year: int | None = None,
+    concurrency: int = CONCURRENCY,
+    limit: int | None = None,
+) -> None:
     end_year = end_year or dt.date.today().year
     conn = wfmu_store.connect()
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA}, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         body = await _get(client, f"{BASE}/playlists")
         if not body:
             print("index fetch failed", flush=True)
             conn.close()
             return
         with conn:
-            conn.execute("insert or replace into aliases values (?,?,?)",
-                         ("*", int(time.time()), body))
+            conn.execute(
+                "insert or replace into aliases values (?,?,?)", ("*", int(time.time()), body)
+            )
         aliases = sorted({m[1] for m in ALIAS.findall(body)})
         print(f"aliases: {len(aliases):,}", flush=True)
 
@@ -190,13 +201,16 @@ async def fetch(start_year: int = FIRST_YEAR, end_year: int | None = None,
         years: dict[str, list[str]] = {}
         for alias in aliases:
             cached = conn.execute(
-                "select body from program_years where alias=? and year='' ", (alias,)).fetchone()
+                "select body from program_years where alias=? and year='' ", (alias,)
+            ).fetchone()
             page = cached["body"] if cached else await _get(client, f"{BASE}/playlists/{alias}")
             if not page:
                 continue
             with conn:
-                conn.execute("insert or replace into program_years values (?,?,?,?)",
-                             (alias, "", int(time.time()), page))
+                conn.execute(
+                    "insert or replace into program_years values (?,?,?,?)",
+                    (alias, "", int(time.time()), page),
+                )
             ys = sorted({y for a, y in YEAR_LINK.findall(page) if a == alias})
             years[alias] = [y for y in ys if start_year <= int(y) <= end_year]
         print(f"programs with years in range: {len(years):,}", flush=True)
@@ -207,22 +221,29 @@ async def fetch(start_year: int = FIRST_YEAR, end_year: int | None = None,
             for y in ys:
                 key = (alias, y)
                 cached = conn.execute(
-                    "select body from program_years where alias=? and year=?", key).fetchone()
-                page = cached["body"] if cached else await _get(
-                    client, f"{BASE}/playlists/{alias}{y}")
+                    "select body from program_years where alias=? and year=?", key
+                ).fetchone()
+                page = (
+                    cached["body"] if cached else await _get(client, f"{BASE}/playlists/{alias}{y}")
+                )
                 if not page:
                     continue
                 if not cached:
                     with conn:
-                        conn.execute("insert or replace into program_years values (?,?,?,?)",
-                                     (alias, y, int(time.time()), page))
+                        conn.execute(
+                            "insert or replace into program_years values (?,?,?,?)",
+                            (alias, y, int(time.time()), page),
+                        )
                 for sid in set(SHOW_ID.findall(page)):
                     wanted.setdefault(sid, alias)
         print(f"show ids: {len(wanted):,}", flush=True)
 
         have = {r[0] for r in conn.execute("select show_id from shows")}
-        todo = [(sid, a) for sid, a in sorted(wanted.items(), key=lambda x: int(x[0]))
-                if sid not in have]
+        todo = [
+            (sid, a)
+            for sid, a in sorted(wanted.items(), key=lambda x: int(x[0]))
+            if sid not in have
+        ]
         if limit:
             todo = todo[:limit]
         print(f"shows to fetch: {len(todo):,} (known {len(have):,})", flush=True)
@@ -239,11 +260,27 @@ async def fetch(start_year: int = FIRST_YEAR, end_year: int | None = None,
                     with conn:
                         conn.executemany(
                             "insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)",
-                            [(sid, i, airdate, programme, r["offset"], r["gap_next"],
-                              r["artist"], r["title"], r["album"], r["release_year"],
-                              r["comments"]) for i, r in enumerate(rows)])
-                        conn.execute("insert or replace into shows values (?,?,?,?,?)",
-                                     (sid, alias, airdate, len(rows), int(time.time())))
+                            [
+                                (
+                                    sid,
+                                    i,
+                                    airdate,
+                                    programme,
+                                    r["offset"],
+                                    r["gap_next"],
+                                    r["artist"],
+                                    r["title"],
+                                    r["album"],
+                                    r["release_year"],
+                                    r["comments"],
+                                )
+                                for i, r in enumerate(rows)
+                            ],
+                        )
+                        conn.execute(
+                            "insert or replace into shows values (?,?,?,?,?)",
+                            (sid, alias, airdate, len(rows), int(time.time())),
+                        )
                     if not rows:
                         empties[0] += 1
             done[0] += 1
@@ -258,19 +295,40 @@ async def fetch(start_year: int = FIRST_YEAR, end_year: int | None = None,
 def build() -> None:
     """Write the parsed airplay log to wfmu/plays.parquet."""
     conn = wfmu_store.connect()
-    keys = ("station", "airdate", "pid", "programme", "position", "offset", "duration",
-            "gap_next", "artist", "title", "album", "release_year", "station_tags",
-            "artist_mbid", "isrc")
-    rows = [dict(zip(keys, r)) for r in conn.execute(
-        "select 'wfmu', airdate, show_id, programme, position, offset, null, gap_next, "
-        "artist, title, album, release_year, null, null, null "
-        "from plays order by airdate, show_id, position")]
+    keys = (
+        "station",
+        "airdate",
+        "pid",
+        "programme",
+        "position",
+        "offset",
+        "duration",
+        "gap_next",
+        "artist",
+        "title",
+        "album",
+        "release_year",
+        "station_tags",
+        "artist_mbid",
+        "isrc",
+    )
+    rows = [
+        dict(zip(keys, r))
+        for r in conn.execute(
+            "select 'wfmu', airdate, show_id, programme, position, offset, null, gap_next, "
+            "artist, title, album, release_year, null, null, null "
+            "from plays order by airdate, show_id, position"
+        )
+    ]
     conn.close()
     out = config.WFMU_DIR / "plays.parquet"
     pl.DataFrame(rows, infer_schema_length=None).write_parquet(out)
     df = pl.read_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows, "
-          f"{df['airdate'].min()} .. {df['airdate'].max()}", flush=True)
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows, "
+        f"{df['airdate'].min()} .. {df['airdate'].max()}",
+        flush=True,
+    )
 
 
 def main() -> None:

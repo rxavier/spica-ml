@@ -37,24 +37,31 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    frame = pl.DataFrame({"mbid": mbid, "artist": artist, "split": split}
-                         | {t: Y[:, j] for j, t in enumerate(targets)}
-                         | {c: X[:, j] for j, c in enumerate(cols)})
+    frame = pl.DataFrame(
+        {"mbid": mbid, "artist": artist, "split": split}
+        | {t: Y[:, j] for j, t in enumerate(targets)}
+        | {c: X[:, j] for j, c in enumerate(cols)}
+    )
     frame.write_parquet(out / "tracks.parquet", compression="zstd")
-    (out / "meta.json").write_text(json.dumps({
-        "rows": len(frame),
-        "targets": targets,
-        "feature_columns": cols,
-        "feature_standardisation": {
-            "mean": [float(v) for v in meta["lowlevel_mean"]],
-            "std": [float(v) for v in meta["lowlevel_std"]],
-            "clip": 10.0,
-            "note": "features in tracks.parquet are already (raw - mean) / std, clipped",
-        },
-        "split": {"by": "artist", "seed": args.seed, "fractions": [0.8, 0.1, 0.1]},
-        "label_source": "Spotify audio features via GD-Studio/embeat_45m_spotify_tracks, "
-                        "joined to MusicBrainz recordings by ISRC",
-    }, indent=1))
+    (out / "meta.json").write_text(
+        json.dumps(
+            {
+                "rows": len(frame),
+                "targets": targets,
+                "feature_columns": cols,
+                "feature_standardisation": {
+                    "mean": [float(v) for v in meta["lowlevel_mean"]],
+                    "std": [float(v) for v in meta["lowlevel_std"]],
+                    "clip": 10.0,
+                    "note": "features in tracks.parquet are already (raw - mean) / std, clipped",
+                },
+                "split": {"by": "artist", "seed": args.seed, "fractions": [0.8, 0.1, 0.1]},
+                "label_source": "Spotify audio features via GD-Studio/embeat_45m_spotify_tracks, "
+                "joined to MusicBrainz recordings by ISRC",
+            },
+            indent=1,
+        )
+    )
     print(f"wrote {out}: {len(frame):,} rows, {len(cols)} features, {len(targets)} targets")
 
 

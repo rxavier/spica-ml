@@ -66,16 +66,17 @@ def main() -> None:
         vector_std = X[tr, n_low:].std(0).clip(min=1e-6)
         X = X.copy()
         X[:, n_low:] = np.clip((X[:, n_low:] - vector_mean) / vector_std, -10.0, 10.0)
-    print(f"rows {len(X):,}  train {tr.sum():,} val {va.sum():,} test {te.sum():,}"
-          f"  inputs {X.shape[1]} ({len(vector_columns)} vector cols)")
+    print(
+        f"rows {len(X):,}  train {tr.sum():,} val {va.sum():,} test {te.sum():,}"
+        f"  inputs {X.shape[1]} ({len(vector_columns)} vector cols)"
+    )
     print("target means:", {t: round(float(Y[:, i].mean()), 3) for i, t in enumerate(targets)})
 
     ym, ys = Y[tr].mean(0), Y[tr].std(0).clip(min=1e-6)
     Yn = (Y - ym) / ys
     Xt = torch.from_numpy(X[tr]).to(args.device)
     Yt = torch.from_numpy(Yn[tr]).to(args.device)
-    model = Reg(X.shape[1], Y.shape[1], hidden=args.hidden,
-                dropout=args.dropout).to(args.device)
+    model = Reg(X.shape[1], Y.shape[1], hidden=args.hidden, dropout=args.dropout).to(args.device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-2)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
 
@@ -88,7 +89,7 @@ def main() -> None:
         perm = torch.randperm(len(Xt), device=args.device)
         total = 0.0
         for i in range(0, len(Xt), args.batch):
-            idx = perm[i:i + args.batch]
+            idx = perm[i : i + args.batch]
             loss = nn.functional.mse_loss(model(Xt[idx]), Yt[idx])
             opt.zero_grad(set_to_none=True)
             loss.backward()
@@ -99,9 +100,17 @@ def main() -> None:
         pv = predict(model, X[va], args.device) * ys + ym
         m = metrics(Y[va], pv)
         r2 = float(np.nanmean([v["r2"] for v in m.values()]))
-        log.write(json.dumps({"epoch": epoch, "train_loss": total / tr.sum(),
-                              "val_mean_r2": r2,
-                              "val": {t: m[i]["r2"] for i, t in enumerate(targets)}}) + "\n")
+        log.write(
+            json.dumps(
+                {
+                    "epoch": epoch,
+                    "train_loss": total / tr.sum(),
+                    "val_mean_r2": r2,
+                    "val": {t: m[i]["r2"] for i, t in enumerate(targets)},
+                }
+            )
+            + "\n"
+        )
         log.flush()
         if epoch % 5 == 0 or epoch == 1:
             print(f"epoch {epoch:3d} loss {total / tr.sum():.4f} val mean R2 {r2:.3f}", flush=True)
@@ -123,15 +132,25 @@ def main() -> None:
         print(f"  {t:16s} mae {m[i]['mae']:8.3f}  R2 {m[i]['r2']:6.3f}  r {m[i]['r']:6.3f}")
     print(f"mean R2 {np.nanmean([v['r2'] for v in m.values()]):.3f}")
 
-    payload = {"state": model.state_dict(), "targets": targets,
-               "ym": ym.tolist(), "ys": ys.tolist(), "args": vars(args)}
+    payload = {
+        "state": model.state_dict(),
+        "targets": targets,
+        "ym": ym.tolist(),
+        "ys": ys.tolist(),
+        "args": vars(args),
+    }
     if vector_columns:
-        payload.update({"vector_columns": vector_columns,
-                        "vector_mean": vector_mean.tolist(),
-                        "vector_std": vector_std.tolist()})
+        payload.update(
+            {
+                "vector_columns": vector_columns,
+                "vector_mean": vector_mean.tolist(),
+                "vector_std": vector_std.tolist(),
+            }
+        )
     torch.save(payload, out / "student.pt")
-    (out / "results.json").write_text(json.dumps(
-        {"test": {targets[i]: m[i] for i in m}, "best_val_mean_r2": best}, indent=1))
+    (out / "results.json").write_text(
+        json.dumps({"test": {targets[i]: m[i] for i in m}, "best_val_mean_r2": best}, indent=1)
+    )
     print("->", out / "student.pt")
 
 

@@ -48,7 +48,7 @@ def fetch(mbids: list[str], cache: Path, workers: int = 8) -> dict[str, dict]:
         except (OSError, ValueError):
             return {}
 
-    batches = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
+    batches = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
     done = 0
     with ThreadPoolExecutor(workers) as pool:
         for data in pool.map(one, batches):

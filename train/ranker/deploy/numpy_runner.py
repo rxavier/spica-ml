@@ -102,14 +102,15 @@ def _linear(x: np.ndarray, weights: dict, prefix: str) -> np.ndarray:
     return x @ weights[prefix + ".weight"].T + weights[prefix + ".bias"]
 
 
-def _attention(q_in: np.ndarray, kv: np.ndarray, mask: np.ndarray,
-               prefix: str, weights: dict) -> np.ndarray:
+def _attention(
+    q_in: np.ndarray, kv: np.ndarray, mask: np.ndarray, prefix: str, weights: dict
+) -> np.ndarray:
     """Multi-head attention with a key-padding mask (True = a real token)."""
     w = weights[prefix + ".in_proj_weight"]
     b = weights[prefix + ".in_proj_bias"]
     q = q_in @ w[:D_MODEL].T + b[:D_MODEL]
-    k = kv @ w[D_MODEL:2 * D_MODEL].T + b[D_MODEL:2 * D_MODEL]
-    v = kv @ w[2 * D_MODEL:].T + b[2 * D_MODEL:]
+    k = kv @ w[D_MODEL : 2 * D_MODEL].T + b[D_MODEL : 2 * D_MODEL]
+    v = kv @ w[2 * D_MODEL :].T + b[2 * D_MODEL :]
     n, m = len(q), len(k)
     q = q.reshape(n, N_HEAD, HEAD_DIM)
     k = k.reshape(m, N_HEAD, HEAD_DIM)
@@ -124,13 +125,10 @@ def _attention(q_in: np.ndarray, kv: np.ndarray, mask: np.ndarray,
     return out @ weights[prefix + ".out_proj.weight"].T + weights[prefix + ".out_proj.bias"]
 
 
-def _self_attention(x: np.ndarray, mask: np.ndarray, prefix: str,
-                    weights: dict) -> np.ndarray:
-    normed = _layernorm(x, weights[prefix + ".norm1.weight"],
-                        weights[prefix + ".norm1.bias"])
+def _self_attention(x: np.ndarray, mask: np.ndarray, prefix: str, weights: dict) -> np.ndarray:
+    normed = _layernorm(x, weights[prefix + ".norm1.weight"], weights[prefix + ".norm1.bias"])
     x = x + _attention(normed, normed, mask, prefix + ".self_attn", weights)
-    ff = _layernorm(x, weights[prefix + ".norm2.weight"],
-                    weights[prefix + ".norm2.bias"])
+    ff = _layernorm(x, weights[prefix + ".norm2.weight"], weights[prefix + ".norm2.bias"])
     ff = _gelu(_linear(ff, weights, prefix + ".linear1"))
     return x + _linear(ff, weights, prefix + ".linear2")
 
@@ -149,8 +147,10 @@ def fetch(directory: str | Path, log=print) -> Path:
             continue
         log(f"ranker: downloading {name}")
         part = target.with_name(target.name + ".part")
-        with urllib.request.urlopen(WEIGHTS_BASE + name, timeout=300) as source, \
-                open(part, "wb") as sink:
+        with (
+            urllib.request.urlopen(WEIGHTS_BASE + name, timeout=300) as source,
+            open(part, "wb") as sink,
+        ):
             shutil.copyfileobj(source, sink)
         os.replace(part, target)
     return directory
@@ -169,7 +169,7 @@ def load_safetensors(path: str | Path) -> dict[str, np.ndarray]:
     """Read a safetensors file into float32 arrays. No dependency, no copy tricks."""
     raw = Path(path).read_bytes()
     header_len = struct.unpack("<Q", raw[:8])[0]
-    header = json.loads(raw[8:8 + header_len])
+    header = json.loads(raw[8 : 8 + header_len])
     base = 8 + header_len
     out: dict[str, np.ndarray] = {}
     for name, meta in header.items():
@@ -178,8 +178,9 @@ def load_safetensors(path: str | Path) -> dict[str, np.ndarray]:
         start, end = meta["data_offsets"]
         if meta["dtype"] != "F32":
             raise MissingWeights(f"{path}: {name} is {meta['dtype']}, expected F32")
-        out[name] = np.frombuffer(raw[base + start:base + end],
-                                  dtype=np.float32).reshape(meta["shape"])
+        out[name] = np.frombuffer(raw[base + start : base + end], dtype=np.float32).reshape(
+            meta["shape"]
+        )
     return out
 
 
@@ -224,8 +225,7 @@ class Ranker:
         config_path = directory / "config.json"
         weights_path = directory / "model.safetensors"
         if not config_path.is_file() or not weights_path.is_file():
-            raise MissingWeights(
-                f"{directory} must hold config.json and model.safetensors")
+            raise MissingWeights(f"{directory} must hold config.json and model.safetensors")
         config = json.loads(config_path.read_text())
         return cls(config, load_safetensors(weights_path))
 
@@ -247,32 +247,28 @@ class Ranker:
         vec = np.asarray(vectors, dtype=np.float32)
         return np.clip((vec - self.vec_mean) / self.vec_std, -_CLIP, _CLIP)
 
-    def encode(self, lowlevel: np.ndarray, year: np.ndarray,
-               vectors: np.ndarray | None = None) -> np.ndarray:
+    def encode(
+        self, lowlevel: np.ndarray, year: np.ndarray, vectors: np.ndarray | None = None
+    ) -> np.ndarray:
         """Track features -> 256-d vectors. Raw units in, float32 out."""
         low = np.atleast_2d(np.asarray(lowlevel, dtype=np.float32))
         if low.shape[-1] != self.low_dim:
-            raise RankerError(
-                f"expected {self.low_dim} low-level values, got {low.shape[-1]}")
+            raise RankerError(f"expected {self.low_dim} low-level values, got {low.shape[-1]}")
         years = np.asarray(year, dtype=np.float32).reshape(-1)
         if len(years) != len(low):
             raise RankerError("lowlevel and year rows differ")
         w = self.weights
         lo = _gelu(_linear(self.standardise(low), w, "encoder.lowlevel_net.0"))
-        lo = _layernorm(lo, w["encoder.lowlevel_net.3.weight"],
-                        w["encoder.lowlevel_net.3.bias"])
+        lo = _layernorm(lo, w["encoder.lowlevel_net.3.weight"], w["encoder.lowlevel_net.3.bias"])
         parts = [lo]
         if self.vec_dim:
             if vectors is None:
-                raise RankerError(
-                    "this model was trained with the vector block; pass vectors")
+                raise RankerError("this model was trained with the vector block; pass vectors")
             vec = np.atleast_2d(np.asarray(vectors, dtype=np.float32))
             if len(vec) != len(low):
                 raise RankerError("lowlevel and vectors rows differ")
-            ve = _gelu(_linear(self.standardise_vectors(vec), w,
-                               "encoder.vectors_net.0"))
-            ve = _layernorm(ve, w["encoder.vectors_net.3.weight"],
-                            w["encoder.vectors_net.3.bias"])
+            ve = _gelu(_linear(self.standardise_vectors(vec), w, "encoder.vectors_net.0"))
+            ve = _layernorm(ve, w["encoder.vectors_net.3.weight"], w["encoder.vectors_net.3.bias"])
             parts.append(ve)
         yr = _gelu(_linear(self._year_features(year), w, "encoder.year_net.0"))
         parts.append(yr)
@@ -291,23 +287,23 @@ class Ranker:
         x = padded + self.weights["pos_emb.weight"]
         for layer in range(2):
             x = _self_attention(x, mask, f"ctx_enc.layers.{layer}", self.weights)
-        x = _layernorm(x, self.weights["ctx_norm.weight"],
-                       self.weights["ctx_norm.bias"])
+        x = _layernorm(x, self.weights["ctx_norm.weight"], self.weights["ctx_norm.bias"])
         summary = (x * mask[:, None]).sum(0) / max(float(mask.sum()), 1.0)
         return x, summary.astype(np.float32), mask
 
-    def _head(self, cand: np.ndarray, ctx: np.ndarray, summary: np.ndarray,
-              mask: np.ndarray) -> np.ndarray:
+    def _head(
+        self, cand: np.ndarray, ctx: np.ndarray, summary: np.ndarray, mask: np.ndarray
+    ) -> np.ndarray:
         attended = _attention(cand, ctx, mask, "cross", self.weights)
-        cand = _layernorm(cand + attended, self.weights["cross_norm.weight"],
-                          self.weights["cross_norm.bias"])
+        cand = _layernorm(
+            cand + attended, self.weights["cross_norm.weight"], self.weights["cross_norm.bias"]
+        )
         context = np.broadcast_to(summary, cand.shape)
         cat = np.concatenate([cand, context, cand * context], axis=-1)
         h = _gelu(_linear(cat, self.weights, "head.0"))
         return _linear(h, self.weights, "head.3").reshape(-1)
 
-    def score(self, context: np.ndarray, candidates: np.ndarray,
-              chunk: int = 8192) -> np.ndarray:
+    def score(self, context: np.ndarray, candidates: np.ndarray, chunk: int = 8192) -> np.ndarray:
         """Logits for each candidate, given up to six context embeddings.
 
         ``context`` is ``(k, 256)`` with ``1 <= k <= 6``, oldest first; anything
@@ -326,8 +322,8 @@ class Ranker:
         ctx_out, summary, mask = self._context(ctx)
         out = np.empty(len(cand), dtype=np.float32)
         for start in range(0, len(cand), chunk):
-            block = np.asarray(cand[start:start + chunk], dtype=np.float32)
-            out[start:start + len(block)] = self._head(block, ctx_out, summary, mask)
+            block = np.asarray(cand[start : start + chunk], dtype=np.float32)
+            out[start : start + len(block)] = self._head(block, ctx_out, summary, mask)
         return out
 
 

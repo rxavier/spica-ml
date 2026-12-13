@@ -39,14 +39,14 @@ async def _get(client: httpx.AsyncClient, sem: asyncio.Semaphore, url: str) -> d
             try:
                 r = await client.get(url)
                 if r.status_code == 429 or r.status_code >= 500:
-                    await asyncio.sleep(min(30, 2 ** attempt))
+                    await asyncio.sleep(min(30, 2**attempt))
                     continue
                 if r.status_code == 404:
                     return {}
                 r.raise_for_status()
                 return r.json()
             except Exception:
-                await asyncio.sleep(min(30, 2 ** attempt))
+                await asyncio.sleep(min(30, 2**attempt))
     return {}
 
 
@@ -68,11 +68,11 @@ async def _paged(client, sem, path: str) -> list[dict]:
 async def fetch(concurrency: int = CONCURRENCY, limit_shows: int = 0) -> None:
     conn = nts_store.connect()
     now = int(time.time())
-    limits = httpx.Limits(max_connections=concurrency,
-                          max_keepalive_connections=concurrency)
+    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
     sem = asyncio.Semaphore(concurrency)
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA}, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         # The shows listing stops at offset 1,008, so discovery comes from the
         # sitemaps, which carry every show (and episode) URL.
         aliases = set()
@@ -91,8 +91,12 @@ async def fetch(concurrency: int = CONCURRENCY, limit_shows: int = 0) -> None:
             )
         print(f"shows from sitemap: {len(aliases):,}", flush=True)
 
-        todo = [r[0] for r in conn.execute(
-            "SELECT show_alias FROM shows WHERE episodes_fetched = 0 ORDER BY show_alias")]
+        todo = [
+            r[0]
+            for r in conn.execute(
+                "SELECT show_alias FROM shows WHERE episodes_fetched = 0 ORDER BY show_alias"
+            )
+        ]
         if limit_shows:
             todo = todo[:limit_shows]
 
@@ -104,29 +108,39 @@ async def fetch(concurrency: int = CONCURRENCY, limit_shows: int = 0) -> None:
                 conn.executemany(
                     "INSERT OR IGNORE INTO episodes(episode_alias, show_alias, broadcast, "
                     "name, fetched_at) VALUES (?,?,?,?,?)",
-                    [(e["episode_alias"], alias, e.get("broadcast"), e.get("name"), now)
-                     for e in episodes if e.get("episode_alias")],
+                    [
+                        (e["episode_alias"], alias, e.get("broadcast"), e.get("name"), now)
+                        for e in episodes
+                        if e.get("episode_alias")
+                    ],
                 )
-                conn.execute("UPDATE shows SET episodes_fetched = 1 WHERE show_alias = ?",
-                             (alias,))
+                conn.execute("UPDATE shows SET episodes_fetched = 1 WHERE show_alias = ?", (alias,))
 
         tasks = [asyncio.create_task(one_show(a)) for a in todo]
         for i, fut in enumerate(asyncio.as_completed(tasks), 1):
             await fut
             if i % 100 == 0:
                 n = conn.execute("SELECT count(*) FROM episodes").fetchone()[0]
-                print(f"  shows {i}/{len(todo)}  episodes {n:,}  "
-                      f"{(time.time() - started) / i:.2f}s/show", flush=True)
+                print(
+                    f"  shows {i}/{len(todo)}  episodes {n:,}  "
+                    f"{(time.time() - started) / i:.2f}s/show",
+                    flush=True,
+                )
 
-        pending = [r for r in conn.execute(
-            "SELECT e.episode_alias, e.show_alias FROM episodes e "
-            "WHERE e.tracklist_fetched = 0 ORDER BY e.show_alias, e.episode_alias")]
+        pending = [
+            r
+            for r in conn.execute(
+                "SELECT e.episode_alias, e.show_alias FROM episodes e "
+                "WHERE e.tracklist_fetched = 0 ORDER BY e.show_alias, e.episode_alias"
+            )
+        ]
         print(f"tracklists to fetch: {len(pending):,}", flush=True)
         started = time.time()
 
         async def one(episode_alias: str, show_alias: str) -> None:
-            doc = await _get(client, sem,
-                             f"{API}/shows/{show_alias}/episodes/{episode_alias}/tracklist")
+            doc = await _get(
+                client, sem, f"{API}/shows/{show_alias}/episodes/{episode_alias}/tracklist"
+            )
             rows = []
             for pos, t in enumerate(doc.get("results") or []):
                 artist = (t.get("artist") or "").strip()
@@ -134,24 +148,35 @@ async def fetch(concurrency: int = CONCURRENCY, limit_shows: int = 0) -> None:
                 if not artist or not title:
                     continue
                 duration = t.get("duration") or t.get("duration_estimate")
-                rows.append((episode_alias, pos, artist, title,
-                             int(t["offset"]) if t.get("offset") is not None else None,
-                             int(duration) if duration is not None else None,
-                             t.get("isrc_id"), t.get("musicbrainz_track_id")))
+                rows.append(
+                    (
+                        episode_alias,
+                        pos,
+                        artist,
+                        title,
+                        int(t["offset"]) if t.get("offset") is not None else None,
+                        int(duration) if duration is not None else None,
+                        t.get("isrc_id"),
+                        t.get("musicbrainz_track_id"),
+                    )
+                )
             with conn:
-                conn.execute("DELETE FROM tracklists WHERE episode_alias = ?",
-                             (episode_alias,))
-                conn.executemany(
-                    "INSERT OR REPLACE INTO tracklists VALUES (?,?,?,?,?,?,?,?)", rows)
-                conn.execute("UPDATE episodes SET tracklist_fetched = 1 "
-                             "WHERE episode_alias = ?", (episode_alias,))
+                conn.execute("DELETE FROM tracklists WHERE episode_alias = ?", (episode_alias,))
+                conn.executemany("INSERT OR REPLACE INTO tracklists VALUES (?,?,?,?,?,?,?,?)", rows)
+                conn.execute(
+                    "UPDATE episodes SET tracklist_fetched = 1 WHERE episode_alias = ?",
+                    (episode_alias,),
+                )
 
         tasks = [asyncio.create_task(one(a, s)) for a, s in pending]
         for i, fut in enumerate(asyncio.as_completed(tasks), 1):
             await fut
             if i % 500 == 0:
-                print(f"  tracklists {i:,}/{len(pending):,}  "
-                      f"{(time.time() - started) / i * 1000:.0f}ms each", flush=True)
+                print(
+                    f"  tracklists {i:,}/{len(pending):,}  "
+                    f"{(time.time() - started) / i * 1000:.0f}ms each",
+                    flush=True,
+                )
     conn.close()
 
 
@@ -161,7 +186,8 @@ def build() -> None:
         "SELECT e.episode_alias, e.broadcast, t.position, t.artist, t.title, "
         "t.offset, t.duration, t.isrc FROM episodes e "
         "JOIN tracklists t ON t.episode_alias = e.episode_alias "
-        "ORDER BY e.broadcast, e.episode_alias, t.position").fetchall()
+        "ORDER BY e.broadcast, e.episode_alias, t.position"
+    ).fetchall()
     conn.close()
 
     plays: list[dict] = []
@@ -180,13 +206,24 @@ def build() -> None:
                     # sequence, so keep the episode together rather than splitting it
                     # at every track.
                     gap = 0
-            plays.append({
-                "station": "nts", "airdate": airdate, "pid": pid, "programme": None,
-                "position": i, "offset": offset, "duration": duration,
-                "gap_next": gap, "artist": artist, "title": title,
-                "release_year": None, "station_tags": [], "artist_mbid": None,
-                "isrc": isrc,
-            })
+            plays.append(
+                {
+                    "station": "nts",
+                    "airdate": airdate,
+                    "pid": pid,
+                    "programme": None,
+                    "position": i,
+                    "offset": offset,
+                    "duration": duration,
+                    "gap_next": gap,
+                    "artist": artist,
+                    "title": title,
+                    "release_year": None,
+                    "station_tags": [],
+                    "artist_mbid": None,
+                    "isrc": isrc,
+                }
+            )
 
     for episode_alias, broadcast, _pos, artist, title, offset, duration, isrc in rows:
         airdate = (broadcast or "")[:10]
@@ -202,8 +239,10 @@ def build() -> None:
     out = config.DATA / "nts" / "plays.parquet"
     df = pl.DataFrame(plays, infer_schema_length=None)
     df.write_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over "
-          f"{df['pid'].n_unique():,} episodes, {df['airdate'].n_unique():,} days")
+    print(
+        f"wrote {out}: {df.height:,} plays over "
+        f"{df['pid'].n_unique():,} episodes, {df['airdate'].n_unique():,} days"
+    )
 
 
 def main() -> None:

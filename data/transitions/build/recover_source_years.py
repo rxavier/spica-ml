@@ -24,17 +24,18 @@ def run() -> None:
         print("no snapshot; nothing to recover")
         return
     k = pl.read_parquet(OUT / "tracks.parquet")
-    old = (pl.read_parquet(SNAPSHOT, columns=["id", "year"])
-             .rename({"year": "source_year"}))
+    old = pl.read_parquet(SNAPSHOT, columns=["id", "year"]).rename({"year": "source_year"})
     before = k["year"].is_not_null().mean()
 
-    k = (k.join(old, on="id", how="left")
-          .with_columns(pl.coalesce(pl.col("year"), pl.col("source_year")).alias("year"))
-          .drop("source_year"))
+    k = (
+        k.join(old, on="id", how="left")
+        .with_columns(pl.coalesce(pl.col("year"), pl.col("source_year")).alias("year"))
+        .drop("source_year")
+    )
     k.write_parquet(OUT / "tracks.parquet")
 
     after = k["year"].is_not_null().mean()
-    print(f"year coverage {100*before:.1f}% -> {100*after:.1f}%")
+    print(f"year coverage {100 * before:.1f}% -> {100 * after:.1f}%")
 
 
 if __name__ == "__main__":

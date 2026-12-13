@@ -24,7 +24,7 @@ def load_safetensors(path: str | Path) -> dict[str, np.ndarray]:
     """Read a safetensors file into float32 arrays, stdlib only."""
     raw = Path(path).read_bytes()
     header_len = struct.unpack("<Q", raw[:8])[0]
-    header = json.loads(raw[8:8 + header_len])
+    header = json.loads(raw[8 : 8 + header_len])
     base = 8 + header_len
     out: dict[str, np.ndarray] = {}
     for name, meta in header.items():
@@ -33,8 +33,9 @@ def load_safetensors(path: str | Path) -> dict[str, np.ndarray]:
         start, end = meta["data_offsets"]
         if meta["dtype"] != "F32":
             raise ValueError(f"{path}: {name} is {meta['dtype']}, expected F32")
-        out[name] = np.frombuffer(raw[base + start:base + end],
-                                  dtype=np.float32).reshape(meta["shape"])
+        out[name] = np.frombuffer(raw[base + start : base + end], dtype=np.float32).reshape(
+            meta["shape"]
+        )
     return out
 
 

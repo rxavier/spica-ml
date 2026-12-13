@@ -23,8 +23,7 @@ def run() -> None:
     cand = tk.filter(
         pl.col("mbid").is_not_null() & (pl.col("genre_source") != "recording_mbid")
     ).select("id", "artist", "mbid")
-    print(f"candidates for a recording-level lookup: {cand.height:,} of {tk.height:,}",
-          flush=True)
+    print(f"candidates for a recording-level lookup: {cand.height:,} of {tk.height:,}", flush=True)
 
     rows = []
     improved = 0
@@ -37,17 +36,23 @@ def run() -> None:
             improved += 1
 
     upd = pl.DataFrame(rows, infer_schema_length=None)
-    tk = (tk.join(upd, on="id", how="left")
-            .with_columns(
-                pl.coalesce(pl.col("genres2"), pl.col("genres")).alias("genres"),
-                pl.coalesce(pl.col("gsrc2"), pl.col("genre_source")).alias("genre_source"))
-            .drop("genres2", "gsrc2"))
+    tk = (
+        tk.join(upd, on="id", how="left")
+        .with_columns(
+            pl.coalesce(pl.col("genres2"), pl.col("genres")).alias("genres"),
+            pl.coalesce(pl.col("gsrc2"), pl.col("genre_source")).alias("genre_source"),
+        )
+        .drop("genres2", "gsrc2")
+    )
     tk.write_parquet(OUT / "tracks.parquet")
 
     print(f"upgraded to recording-level genres: {improved:,}")
     print(tk.group_by("genre_source").len().sort("len", descending=True))
-    have = tk.with_columns(pl.col("genres").list.len().gt(0).alias("g")).group_by("source").agg(
-        (100 * pl.col("g").mean()).round(1).alias("has_genre%"))
+    have = (
+        tk.with_columns(pl.col("genres").list.len().gt(0).alias("g"))
+        .group_by("source")
+        .agg((100 * pl.col("g").mean()).round(1).alias("has_genre%"))
+    )
     print(have.sort("source"))
 
 

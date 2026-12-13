@@ -56,16 +56,19 @@ def successor_sets(prep: Path, split: str) -> tuple[np.ndarray, list[np.ndarray]
     a, b = a[order], b[order]
     bounds = np.r_[0, np.flatnonzero(a[1:] != a[:-1]) + 1, len(a)]
     uniq = a[bounds[:-1]]
-    sets = [np.unique(b[bounds[i]:bounds[i + 1]]) for i in range(len(uniq))]
+    sets = [np.unique(b[bounds[i] : bounds[i + 1]]) for i in range(len(uniq))]
     return uniq, sets
 
 
 def cosine_spaces(prep: Path, meta: dict) -> dict:
     """Reference spaces for the successor metric, all on lowlevel."""
-    ll = np.asarray(np.load(prep / "pool" / "lowlevel.f32.npy", mmap_mode="r"),
-                    dtype=np.float32)
-    ll = np.clip((ll - np.asarray(meta["lowlevel_mean"], np.float32))
-                 / np.asarray(meta["lowlevel_std"], np.float32), -10, 10)
+    ll = np.asarray(np.load(prep / "pool" / "lowlevel.f32.npy", mmap_mode="r"), dtype=np.float32)
+    ll = np.clip(
+        (ll - np.asarray(meta["lowlevel_mean"], np.float32))
+        / np.asarray(meta["lowlevel_std"], np.float32),
+        -10,
+        10,
+    )
 
     def unit(x):
         return x / np.linalg.norm(x, axis=1, keepdims=True).clip(min=1e-6)
@@ -73,9 +76,19 @@ def cosine_spaces(prep: Path, meta: dict) -> dict:
     return {"cos ll": unit(ll)}
 
 
-def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
-             emb: torch.Tensor, spaces: dict, succ_of, device: str,
-             batch: int = 8, chunk: int = 20_000, verbose: bool = True) -> dict:
+def evaluate(
+    model,
+    data: SplitData,
+    rows: np.ndarray,
+    pool_artist: np.ndarray,
+    emb: torch.Tensor,
+    spaces: dict,
+    succ_of,
+    device: str,
+    batch: int = 8,
+    chunk: int = 20_000,
+    verbose: bool = True,
+) -> dict:
     """Rank the whole catalogue and locate each row's best observed successor."""
     space_t = {k: torch.from_numpy(v).to(device) for k, v in spaces.items()}
     ctx_artist = np.asarray(data.ctx_artist)
@@ -95,22 +108,29 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
     allowed = np.zeros(len(rows), dtype=np.int64)
 
     for start in range(0, len(rows), batch):
-        sel = rows[start:start + batch]
+        sel = rows[start : start + batch]
         items = [data[i] for i in sel]
         b = len(sel)
-        mask = (torch.arange(config.N_CTX, device=device)[None, :]
-                < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None])
+        mask = (
+            torch.arange(config.N_CTX, device=device)[None, :]
+            < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None]
+        )
         sets = [succ_of(i) for i in sel]
-        set_size[start:start + b] = [len(s) for s in sets]
+        set_size[start : start + b] = [len(s) for s in sets]
         with torch.no_grad():
-            ctx_vec = (torch.stack([x["ctx_vectors"] for x in items]).to(device)
-                       if "ctx_vectors" in items[0] else None)
+            ctx_vec = (
+                torch.stack([x["ctx_vectors"] for x in items]).to(device)
+                if "ctx_vectors" in items[0]
+                else None
+            )
             ctx_t, summary = model.encode_context(
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),
-                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask,
-                ctx_vectors=ctx_vec)
+                torch.stack([x["ctx_lowlevel"] for x in items]).to(device),
+                mask,
+                ctx_vectors=ctx_vec,
+            )
 
             def score(cand, _s=summary, _c=ctx_t, _m=mask):
                 return model.score(_s, cand, _c, _m).float()
@@ -122,12 +142,12 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
                 if len(s) == 0:
                     continue
                 st = torch.from_numpy(s.astype(np.int64)).to(device)
-                one = model.score(summary[i:i + 1], emb[st].unsqueeze(0),
-                                  ctx_t[i:i + 1], mask[i:i + 1]).float()
+                one = model.score(
+                    summary[i : i + 1], emb[st].unsqueeze(0), ctx_t[i : i + 1], mask[i : i + 1]
+                ).float()
                 best["model"][i] = one.max().item()
                 for name, space in space_t.items():
-                    best[name][i] = (anchor_vec[name][start + i]
-                                     * space[st]).sum(1).max().item()
+                    best[name][i] = (anchor_vec[name][start + i] * space[st]).sum(1).max().item()
 
             heard = torch.from_numpy(ctx_artist[sel].astype(np.int64)).to(device)
             heard = torch.where(mask, heard, torch.full_like(heard, -1))
@@ -150,7 +170,7 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
                 for slot in range(heard.shape[1]):
                     blocked |= p_artist[None, :] == heard[:, slot][:, None]
                     blocked |= p_code[None, :] == hm[:, slot][:, None]
-                allowed[start:start + b] += (~blocked).sum(1).cpu().numpy()
+                allowed[start : start + b] += (~blocked).sum(1).cpu().numpy()
 
                 lg = score(emb[lo:hi].unsqueeze(0).expand(b, -1, -1))
                 bm = torch.from_numpy(best["model"]).to(device)
@@ -159,11 +179,11 @@ def evaluate(model, data: SplitData, rows: np.ndarray, pool_artist: np.ndarray,
                 better["model"] += ((lg > bm[:, None]) & ~blocked).sum(1)
                 del lg
                 for name, space in space_t.items():
-                    cs = anchor_vec[name][start:start + b] @ space[lo:hi].T
+                    cs = anchor_vec[name][start : start + b] @ space[lo:hi].T
                     bc = torch.from_numpy(best[name]).to(device)
                     better[name] += ((cs > bc[:, None]) & ~blocked).sum(1)
         for name in names:
-            rank[name][start:start + b] = better[name].cpu().numpy()
+            rank[name][start : start + b] = better[name].cpu().numpy()
         if verbose:
             print(f"  {start + b}/{len(rows)}", flush=True)
 
@@ -189,18 +209,29 @@ def main() -> None:
     ap.add_argument("--run", default=None, help="run name under SPICA_RUNS")
     ap.add_argument("--checkpoint", default=None)
     ap.add_argument("--split", default="val", choices=config.SPLITS)
-    ap.add_argument("--succ-from", default="train", choices=config.SPLITS,
-                    help="split the successor sets are read from (default train)")
-    ap.add_argument("--holdout", action="store_true",
-                    help="read successors from the evaluated split and drop the row's "
-                         "own positive: a continuation the model never saw")
-    ap.add_argument("--exclude-own", action="store_true",
-                    help="drop the evaluated row's own positive from its set")
+    ap.add_argument(
+        "--succ-from",
+        default="train",
+        choices=config.SPLITS,
+        help="split the successor sets are read from (default train)",
+    )
+    ap.add_argument(
+        "--holdout",
+        action="store_true",
+        help="read successors from the evaluated split and drop the row's "
+        "own positive: a continuation the model never saw",
+    )
+    ap.add_argument(
+        "--exclude-own",
+        action="store_true",
+        help="drop the evaluated row's own positive from its set",
+    )
     ap.add_argument("--rows", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--dump", action="store_true",
-                    help="save per-row ranks so two runs can be compared paired")
+    ap.add_argument(
+        "--dump", action="store_true", help="save per-row ranks so two runs can be compared paired"
+    )
     args = ap.parse_args()
 
     run = Path(args.checkpoint).parent if args.checkpoint else config.RUNS / (args.run or "latest")
@@ -220,8 +251,7 @@ def main() -> None:
     anchor = ctx[np.arange(len(ctx)), np.maximum(clen - 1, 0)]
     where = np.searchsorted(uniq, anchor)
     in_map = (where < len(uniq)) & (uniq[np.clip(where, 0, len(uniq) - 1)] == anchor)
-    print(f"successor sets from {source}: {in_map.mean():.1%} of {args.split} rows",
-          flush=True)
+    print(f"successor sets from {source}: {in_map.mean():.1%} of {args.split} rows", flush=True)
 
     pos = np.asarray(data.pos_pool)
     exclude_own = args.exclude_own or args.holdout
@@ -232,15 +262,19 @@ def main() -> None:
         s = sets[where[i]]
         return s[s != pos[i]] if exclude_own else s
 
-    rows = np.sort(np.random.default_rng(args.seed).permutation(
-        np.flatnonzero(in_map))[:args.rows])
+    rows = np.sort(
+        np.random.default_rng(args.seed).permutation(np.flatnonzero(in_map))[: args.rows]
+    )
     result = evaluate(model, data, rows, pool_artist, emb, spaces, succ_of, args.device)
-    result.update({"run": run.name, "split": args.split, "succ_from": source,
-                   "exclude_own": exclude_own})
+    result.update(
+        {"run": run.name, "split": args.split, "succ_from": source, "exclude_own": exclude_own}
+    )
 
-    print(f"\n{run.name}   |S| median {result['set_median']:.0f} "
-          f"mean {result['set_mean']:.1f}   allowed {result['allowed']:,.0f}   "
-          f"n {result['n']:,}")
+    print(
+        f"\n{run.name}   |S| median {result['set_median']:.0f} "
+        f"mean {result['set_mean']:.1f}   allowed {result['allowed']:,.0f}   "
+        f"n {result['n']:,}"
+    )
     print(f"{'':14s}" + "".join(f"{'hit@' + str(k):>9s}" for k in KS))
     for name, s in result["scores"].items():
         print(f"{name:14s}" + "".join(f"{s[f'hit@{k}']:9.4f}" for k in KS))

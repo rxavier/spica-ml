@@ -23,8 +23,7 @@ def load_model(checkpoint: Path, device: str = "cpu") -> Ranker:
     ckpt = torch.load(checkpoint, map_location=device, weights_only=False)
     model = build_model(SimpleNamespace(**ckpt["args"]), ckpt["meta"])
     try:
-        state = {k: v for k, v in ckpt["model"].items()
-                 if not k.startswith("encoder.ab_net.")}
+        state = {k: v for k, v in ckpt["model"].items() if not k.startswith("encoder.ab_net.")}
         model.load_state_dict(state)
     except RuntimeError as exc:
         raise SystemExit(

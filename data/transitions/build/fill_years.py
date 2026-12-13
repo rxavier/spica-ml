@@ -19,9 +19,7 @@ def run():
     y = pl.read_parquet(YEARS).select(["mbid", "year"]).rename({"year": "mb_year"})
     k = (
         k.join(y, on="mbid", how="left")
-        .with_columns(
-            pl.coalesce(pl.col("mb_year").cast(pl.Int32), pl.col("year"))
-            .alias("year"))
+        .with_columns(pl.coalesce(pl.col("mb_year").cast(pl.Int32), pl.col("year")).alias("year"))
         .drop("mb_year")
     )
     k.write_parquet(config.DATASET / "tracks.parquet")

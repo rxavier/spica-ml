@@ -23,24 +23,30 @@ class TrackEncoder(nn.Module):
         # two inputs: standardised year, and whether the year is known
         self.year_net = nn.Sequential(nn.Linear(2, cfg.year_dim), nn.GELU())
         self.genre_net = nn.Sequential(
-            nn.Linear(GENRE_DIM, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
+            nn.Linear(GENRE_DIM, cfg.hidden),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
             nn.LayerNorm(cfg.hidden),
         )
 
         self.lowlevel_net = nn.Sequential(
-            nn.Linear(cfg.lowlevel_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
+            nn.Linear(cfg.lowlevel_dim, cfg.hidden),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
             nn.LayerNorm(cfg.hidden),
         )
         self.use_vectors = cfg.use_vectors
         if cfg.use_vectors:
             self.vectors_dim = cfg.vector_dim
             self.vectors_net = nn.Sequential(
-                nn.Linear(cfg.vector_dim, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout),
+                nn.Linear(cfg.vector_dim, cfg.hidden),
+                nn.GELU(),
+                nn.Dropout(cfg.dropout),
                 nn.LayerNorm(cfg.hidden),
             )
 
         in_dim = (
-            + (cfg.hidden if cfg.use_lowlevel else 0)
+            +(cfg.hidden if cfg.use_lowlevel else 0)
             + (cfg.hidden if cfg.use_vectors else 0)
             + (cfg.artist_dim if cfg.use_artist else 0)
             + (cfg.year_dim if cfg.use_year else 0)
@@ -69,7 +75,8 @@ class TrackEncoder(nn.Module):
             if vectors is None:
                 raise ValueError(
                     "this encoder was trained with a vector block but no vectors were "
-                    "passed: refusing to score with a zeroed block")
+                    "passed: refusing to score with a zeroed block"
+                )
             parts.append(self.vectors_net(vectors))
         if self.use_artist:
             parts.append(self.artist_net(self.artist_emb(artist)))

@@ -64,9 +64,10 @@ def library_metrics(ranks: np.ndarray, pool) -> dict:
         "mean_rank": float(ranks.mean()),
         "p_better": float(((pool_arr - ranks) / (pool_arr - 1)).mean()),
         "r@1_measured": float((ranks == 1).mean()),
-        "r@1_at": {str(k): float(np.mean([r1_at(k, r, int(p))
-                                          for r, p in zip(ranks, pool_arr)]))
-                   for k in R1_SIZES},
+        "r@1_at": {
+            str(k): float(np.mean([r1_at(k, r, int(p)) for r, p in zip(ranks, pool_arr)]))
+            for k in R1_SIZES
+        },
     }
     for k in (10, 100, 1000, 10000):
         out[f"hit@{k}"] = float((ranks <= k).mean())
@@ -102,19 +103,29 @@ def encode_catalogue(model, pool: PoolData, device: str, cache: Path) -> torch.T
         b = pool.batch(np.arange(start, stop))
         with torch.no_grad():
             emb[start:stop] = model.encode_tracks(
-                b["artist"].to(device), b["year"].to(device),
-                b["genre"].to(device), b["lowlevel"].to(device),
-                b.get("vectors").to(device) if "vectors" in b else None)
+                b["artist"].to(device),
+                b["year"].to(device),
+                b["genre"].to(device),
+                b["lowlevel"].to(device),
+                b.get("vectors").to(device) if "vectors" in b else None,
+            )
     np.save(cache, emb.cpu().numpy())
     info.write_text(json.dumps({"rows": len(pool), "d_model": d}))
     return emb
 
 
-def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
-               mbid: np.ndarray, device: str, batch: int = 8,
-               chunk: int = 20_000, verbose: bool = True,
-               pool_artist: np.ndarray | None = None
-               ) -> tuple[np.ndarray, np.ndarray]:
+def full_ranks(
+    model,
+    data: SplitData,
+    rows: np.ndarray,
+    emb: torch.Tensor,
+    mbid: np.ndarray,
+    device: str,
+    batch: int = 8,
+    chunk: int = 20_000,
+    verbose: bool = True,
+    pool_artist: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     """1-based rank of each row's positive among the catalogue, and how many
     tracks that row could actually be offered.
 
@@ -134,20 +145,27 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
     allowed = np.zeros(len(rows), dtype=np.int64)
 
     for start in range(0, len(rows), batch):
-        sel = rows[start:start + batch]
+        sel = rows[start : start + batch]
         items = [data[i] for i in sel]
         b = len(sel)
-        mask = (torch.arange(config.N_CTX, device=device)[None, :]
-                < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None])
+        mask = (
+            torch.arange(config.N_CTX, device=device)[None, :]
+            < torch.stack([x["ctx_len"] for x in items]).to(device)[:, None]
+        )
         with torch.no_grad():
-            ctx_vec = (torch.stack([x["ctx_vectors"] for x in items]).to(device)
-                       if "ctx_vectors" in items[0] else None)
+            ctx_vec = (
+                torch.stack([x["ctx_vectors"] for x in items]).to(device)
+                if "ctx_vectors" in items[0]
+                else None
+            )
             ctx, summary = model.encode_context(
                 torch.stack([x["ctx_artist"] for x in items]).to(device),
                 torch.stack([x["ctx_year"] for x in items]).to(device),
                 torch.stack([x["ctx_genre"] for x in items]).to(device),
-                torch.stack([x["ctx_lowlevel"] for x in items]).to(device), mask,
-                ctx_vectors=ctx_vec)
+                torch.stack([x["ctx_lowlevel"] for x in items]).to(device),
+                mask,
+                ctx_vectors=ctx_vec,
+            )
 
             def score(cand, _s=summary, _c=ctx, _m=mask):
                 return model.score(_s, cand, _c, _m).float()
@@ -159,7 +177,7 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
             # another source, tracks already on air, and other tracks by an
             # artist already heard.
             blocked = np.zeros((b, n_pool), dtype=bool)
-            want = pos_mbid[start:start + b]
+            want = pos_mbid[start : start + b]
             blocked |= mbid[None, :] == want[:, None]
             # -1 = "no track in this slot". 0 is a real artist id (the OOV
             # bucket, 87k catalogue rows) and must not be blocked by padding.
@@ -180,8 +198,8 @@ def full_ranks(model, data: SplitData, rows: np.ndarray, emb: torch.Tensor,
                 lg = score(emb[lo:hi].unsqueeze(0).expand(b, -1, -1))
                 ok = torch.from_numpy(~blocked[:, lo:hi]).to(device)
                 ahead += ((lg > own_logit[:, None]) & ok).sum(1)
-            allowed[start:start + b] = (~blocked).sum(1)
-        out[start:start + b] = ahead.cpu().numpy() + 1
+            allowed[start : start + b] = (~blocked).sum(1)
+        out[start : start + b] = ahead.cpu().numpy() + 1
         if verbose:
             print(f"  {start + b}/{len(rows)}", flush=True)
     return out, allowed
@@ -192,12 +210,16 @@ def main() -> None:
     ap.add_argument("--run", default=None, help="checkpoint directory under SPICA_RUNS")
     ap.add_argument("--checkpoint", default=None, help="explicit best.pt path")
     ap.add_argument("--split", default="val", choices=config.SPLITS)
-    ap.add_argument("--rows", type=int, default=2000,
-                    help="rows to rank; the whole catalogue is scored per row")
+    ap.add_argument(
+        "--rows", type=int, default=2000, help="rows to rank; the whole catalogue is scored per row"
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--no-cache", action="store_true",
-                    help="re-encode the catalogue instead of reusing the run's copy")
+    ap.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="re-encode the catalogue instead of reusing the run's copy",
+    )
     args = ap.parse_args()
 
     if args.checkpoint:
@@ -217,12 +239,10 @@ def main() -> None:
     data = SplitData(args.split)
     ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
     mbid = _mbid_codes(ids)
-    rows = np.sort(np.random.default_rng(args.seed).permutation(len(data))[:args.rows])
+    rows = np.sort(np.random.default_rng(args.seed).permutation(len(data))[: args.rows])
 
-    pool_artist = np.asarray(np.load(config.PREP / "pool" / "artist.i32.npy",
-                                     mmap_mode="r"))
-    ranks, allowed = full_ranks(model, data, rows, emb, mbid, args.device,
-                                pool_artist=pool_artist)
+    pool_artist = np.asarray(np.load(config.PREP / "pool" / "artist.i32.npy", mmap_mode="r"))
+    ranks, allowed = full_ranks(model, data, rows, emb, mbid, args.device, pool_artist=pool_artist)
     per_source = {}
     src = np.asarray(data.source)[rows]
     for code, name in enumerate(data.meta["pool"]["sources"]):
@@ -236,18 +256,21 @@ def main() -> None:
     result["split"] = args.split
     (run / "library.json").write_text(json.dumps(result, indent=1))
 
-    print(f"\ncatalogue {emb.shape[0]:,} tracks   split {args.split}   "
-          f"{len(ranks):,} rows\n")
+    print(f"\ncatalogue {emb.shape[0]:,} tracks   split {args.split}   {len(ranks):,} rows\n")
     print(f"{'library K':>12s} {'R@1':>9s}")
     for k, v in result["r@1_at"].items():
         print(f"{int(k):12,d} {v:9.4f}")
     print(f"{emb.shape[0]:12,d} {result['r@1_measured']:9.4f}   (whole catalogue)")
-    print(f"\nmedian rank {result['median_rank']:,.0f}   "
-          f"p_better {result['p_better']:.3f}   "
-          f"hit@1k {result['hit@1000']:.3f}")
+    print(
+        f"\nmedian rank {result['median_rank']:,.0f}   "
+        f"p_better {result['p_better']:.3f}   "
+        f"hit@1k {result['hit@1000']:.3f}"
+    )
     for name, m in per_source.items():
-        print(f"  {name:7s} n {m['n']:5d}  median rank {m['median_rank']:9,.0f}  "
-              f"hit@1k {m['hit@1000']:.3f}")
+        print(
+            f"  {name:7s} n {m['n']:5d}  median rank {m['median_rank']:9,.0f}  "
+            f"hit@1k {m['hit@1000']:.3f}"
+        )
     print(f"\nwrote {run / 'library.json'}")
 
 

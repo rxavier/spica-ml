@@ -64,9 +64,12 @@ TRACKS_FILE = config.RAW / "features" / "tracks.parquet"
 # and train projects must not import each other, so change BOTH together.
 VECTOR_PREFIXES = ("mfcc", "gfcc", "barkbands", "erbbands", "melbands")
 VECTOR_DIMS = {"mfcc": 13, "gfcc": 13, "barkbands": 27, "erbbands": 40, "melbands": 40}
-VECTOR_SOURCE = Path(os.environ.get(
-    "SPICA_AB_VECTORS",
-    Path(__file__).resolve().parents[3] / "data" / "data" / "ab" / "lowlevel_vectors.parquet"))
+VECTOR_SOURCE = Path(
+    os.environ.get(
+        "SPICA_AB_VECTORS",
+        Path(__file__).resolve().parents[3] / "data" / "data" / "ab" / "lowlevel_vectors.parquet",
+    )
+)
 
 
 # ---------------------------------------------------------------- text helpers
@@ -221,8 +224,9 @@ def count_vocab(pf: pq.ParquetFile) -> tuple[Counter, Counter]:
     return artists, genres
 
 
-def build_vocab(artist_counts: Counter, genre_counts: Counter, min_artist: int,
-                min_genre: int, n_genres: int) -> tuple[list[str], list[str]]:
+def build_vocab(
+    artist_counts: Counter, genre_counts: Counter, min_artist: int, min_genre: int, n_genres: int
+) -> tuple[list[str], list[str]]:
     artists = [n for n, c in artist_counts.most_common() if c >= min_artist]
     genres = [n for n, c in genre_counts.most_common(n_genres) if c >= min_genre]
     return artists, genres
@@ -240,8 +244,9 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     """
     names = [n for n in pq.ParquetFile(TRACKS_FILE).schema_arrow.names if n.startswith("ll_")]
     if len(names) != config.LOWLEVEL_DIM:
-        raise SystemExit(f"{TRACKS_FILE} has {len(names)} ll_ columns, "
-                         f"config expects {config.LOWLEVEL_DIM}")
+        raise SystemExit(
+            f"{TRACKS_FILE} has {len(names)} ll_ columns, config expects {config.LOWLEVEL_DIM}"
+        )
     t = pq.read_table(TRACKS_FILE, columns=names)
     if t.num_rows != rows:
         raise SystemExit(f"{TRACKS_FILE} has {t.num_rows:,} rows, pool has {rows:,}")
@@ -307,15 +312,21 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     kept = [n for n, d in zip(kept, duplicate) if not d]
 
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
-    meta["lowlevel"] = {"columns": kept, "dropped": dropped,
-                        "non_finite": int(undefined.sum()),
-                        "constant_or_provenance": int(dead.sum()),
-                        "degenerate": int(degenerate.sum()),
-                        "duplicate": int(duplicate.sum())}
-    print(f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
-          f"{len(dropped)} dropped ({int(dead.sum())} constant/provenance, "
-          f"{int(degenerate.sum())} degenerate, {int(duplicate.sum())} duplicate), "
-          f"{int(undefined.sum()):,} non-finite values filled", flush=True)
+    meta["lowlevel"] = {
+        "columns": kept,
+        "dropped": dropped,
+        "non_finite": int(undefined.sum()),
+        "constant_or_provenance": int(dead.sum()),
+        "degenerate": int(degenerate.sum()),
+        "duplicate": int(duplicate.sum()),
+    }
+    print(
+        f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
+        f"{len(dropped)} dropped ({int(dead.sum())} constant/provenance, "
+        f"{int(degenerate.sum())} degenerate, {int(duplicate.sum())} duplicate), "
+        f"{int(undefined.sum()):,} non-finite values filled",
+        flush=True,
+    )
 
 
 def write_vectors(meta: dict, pool_ids: list[str]) -> None:
@@ -332,11 +343,15 @@ def write_vectors(meta: dict, pool_ids: list[str]) -> None:
     catalogue_cols = set(pl.scan_parquet(TRACKS_FILE).collect_schema().names())
     if all(c in catalogue_cols for c in cols):
         # The catalogue already carries the block (build_features joined it).
-        df = (pl.scan_parquet(TRACKS_FILE).select(["mbid", *cols]).collect())
+        df = pl.scan_parquet(TRACKS_FILE).select(["mbid", *cols]).collect()
         by = {r[0]: r[1:] for r in df.iter_rows()}
     elif VECTOR_SOURCE.exists():
-        df = (pl.scan_parquet(VECTOR_SOURCE).select(["mbid", *cols])
-              .filter(pl.col("mbid").is_in(mbids)).collect())
+        df = (
+            pl.scan_parquet(VECTOR_SOURCE)
+            .select(["mbid", *cols])
+            .filter(pl.col("mbid").is_in(mbids))
+            .collect()
+        )
         by = {r[0]: r[1:] for r in df.iter_rows()}
     else:
         meta["vectors"] = {"columns": [], "missing": "source absent"}
@@ -374,17 +389,21 @@ def write_vectors(meta: dict, pool_ids: list[str]) -> None:
     else:
         mean, std = np.zeros(len(cols)), np.ones(len(cols))
     np.save(config.PREP / "pool" / "vectors.f32.npy", out.astype(np.float32))
-    meta["vectors"] = {"columns": cols, "have": int(have.sum()),
-                       "mean": mean.tolist(), "std": std.tolist()}
-    print(f"  vectors: {len(cols)} dims, {int(have.sum()):,} of {len(mbids):,} tracks have one",
-          flush=True)
+    meta["vectors"] = {
+        "columns": cols,
+        "have": int(have.sum()),
+        "mean": mean.tolist(),
+        "std": std.tolist(),
+    }
+    print(
+        f"  vectors: {len(cols)} dims, {int(have.sum()):,} of {len(mbids):,} tracks have one",
+        flush=True,
+    )
 
 
 def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]) -> None:
     path = config.PREP / "pool"
     path.mkdir(parents=True, exist_ok=True)
-    pf = pq.ParquetFile(TRACKS_FILE)
-
     t = pq.read_table(TRACKS_FILE, columns=POOL_COLUMNS)
     rows = t.num_rows
 
@@ -409,8 +428,9 @@ def write_pool(meta: dict, artists: list[str], genres: list[str], pool_ids: list
 # ---------------------------------------------------------------------- splits
 
 
-def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
-                pool_ids: list[str]) -> dict:
+def write_split(
+    split: str, meta: dict, artists: list[str], genres: list[str], pool_ids: list[str]
+) -> dict:
     src = SPLIT_FILES.get(split) or SPLIT_DIR / f"{split}.parquet"
     pf = pq.ParquetFile(src)
     missing = [c for c in SPLIT_COLUMNS if c not in pf.schema_arrow.names]
@@ -452,19 +472,23 @@ def write_split(split: str, meta: dict, artists: list[str], genres: list[str],
         # per-row context length, from the id list (vectors are no longer stored)
         ctx_counts, _ = flatten_list(t.column("ctx_ids"))
         a_counts, a_values = flatten_list(t.column("ctx_artist"))
-        ctx_artist = scatter_rows(a_counts, index_into(norm_artist(a_values), artists) + 1,
-                                  config.N_CTX)
+        ctx_artist = scatter_rows(
+            a_counts, index_into(norm_artist(a_values), artists) + 1, config.N_CTX
+        )
         pos_artist = index_into(norm_artist(t.column("pos_artist").combine_chunks()), artists) + 1
 
         y_counts, y_values = flatten_list(t.column("ctx_year"))
-        ctx_year = scatter_rows(y_counts, safe_year(y_values.to_numpy(zero_copy_only=False)),
-                                config.N_CTX)
+        ctx_year = scatter_rows(
+            y_counts, safe_year(y_values.to_numpy(zero_copy_only=False)), config.N_CTX
+        )
         pos_year = safe_year(t.column("pos_year").to_numpy())
 
         _, g_lists = flatten_nested(t.column("ctx_genres"))
         ctx_genre = pack_genres(
-            slot_indices(ctx_counts, config.N_CTX), list_lengths(g_lists),
-            genre_ids(g_lists.flatten(), genres), rows * config.N_CTX,
+            slot_indices(ctx_counts, config.N_CTX),
+            list_lengths(g_lists),
+            genre_ids(g_lists.flatten(), genres),
+            rows * config.N_CTX,
         ).reshape(rows, config.N_CTX, config.GENRE_STRIDE)
         pg_counts, pg_values = flatten_list(t.column("pos_genres"))
         pos_genre = pack_genres(np.arange(rows), pg_counts, genre_ids(pg_values, genres), rows)
@@ -521,9 +545,13 @@ def main() -> None:
     ap.add_argument("--min-artist-count", type=int, default=10)
     ap.add_argument("--min-genre-count", type=int, default=20)
     ap.add_argument("--n-genres", type=int, default=config.N_GENRES)
-    ap.add_argument("--unknown-year", choices=["flag", "drop"], default="flag",
-                    help="unknown years are marked with a flag and a zeroed value "
-                         "(default), or the containing rows are dropped")
+    ap.add_argument(
+        "--unknown-year",
+        choices=["flag", "drop"],
+        default="flag",
+        help="unknown years are marked with a flag and a zeroed value "
+        "(default), or the containing rows are dropped",
+    )
     args = ap.parse_args()
 
     global SPLIT_DIR, TRACKS_FILE
@@ -557,7 +585,7 @@ def main() -> None:
         pool_ids = t_ids.column("id").to_pylist()
         write_pool(meta, artists, genres, pool_ids)
         print(f"pool: {meta['pool']['rows']} tracks", flush=True)
-        write_lowlevel(meta, meta['pool']['rows'])
+        write_lowlevel(meta, meta["pool"]["rows"])
         write_vectors(meta, pool_ids)
     else:
         pool_ids = json.loads((config.PREP / "pool" / "ids.json").read_text())
@@ -587,10 +615,12 @@ def main() -> None:
     if lowlevel_path.exists():
         ll = np.load(lowlevel_path, mmap_mode="r")
         tr = config.PREP / "splits" / "train"
-        ids = np.concatenate([
-            np.asarray(np.load(tr / "pos_pool.i32.npy", mmap_mode="r")),
-            np.asarray(np.load(tr / "ctx_pool.i32.npy", mmap_mode="r")).ravel(),
-        ])
+        ids = np.concatenate(
+            [
+                np.asarray(np.load(tr / "pos_pool.i32.npy", mmap_mode="r")),
+                np.asarray(np.load(tr / "ctx_pool.i32.npy", mmap_mode="r")).ravel(),
+            ]
+        )
         ids = np.unique(ids[ids >= 0])[::10]
         sample = np.asarray(ll[ids], dtype=np.float64)
         meta["lowlevel_mean"] = sample.mean(0).tolist()

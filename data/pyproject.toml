@@ -17,14 +17,6 @@ dev = [
     "ruff",
 ]
 
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
-ignore = ["E501"]
-
 # Run from the repository root so the `data` package resolves.
 #   uv sync --project data
 #   uv run --project data python -m data.transitions.build.build_features   (see DATASETS.md)

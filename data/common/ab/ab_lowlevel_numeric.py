@@ -34,8 +34,7 @@ def flatten(doc: dict, prefix: str = "") -> dict:
 
 
 def build() -> None:
-    cols = [n for n in pl.scan_parquet(config.LOWLEVEL).collect_schema().names()
-            if n != "mbid"]
+    cols = [n for n in pl.scan_parquet(config.LOWLEVEL).collect_schema().names() if n != "mbid"]
     con = sqlite3.connect(config.AB_DIR / "lowlevel_cache.sqlite")
     total = con.execute("select count(*) from lowlevel where payload != ''").fetchone()[0]
     print(f"{total:,} cached payloads, {len(cols)} target columns", flush=True)
@@ -53,8 +52,7 @@ def build() -> None:
         if not batch:
             return
         frame = pl.DataFrame(
-            {"mbid": [m for m, _ in batch]}
-            | {c: [f.get(c) for _, f in batch] for c in cols},
+            {"mbid": [m for m, _ in batch]} | {c: [f.get(c) for _, f in batch] for c in cols},
             schema_overrides={c: pl.Float32 for c in cols},
         )
         frame.write_parquet(PARTS / f"{part:05d}.parquet")
@@ -64,8 +62,7 @@ def build() -> None:
         if part % 10 == 0:
             print(f"  {written:,}/{total:,}", flush=True)
 
-    for mbid, payload in con.execute(
-            "select mbid, payload from lowlevel where payload != ''"):
+    for mbid, payload in con.execute("select mbid, payload from lowlevel where payload != ''"):
         try:
             batch.append((mbid, flatten(json.loads(payload))))
         except Exception:
@@ -74,8 +71,7 @@ def build() -> None:
             flush()
     flush()
 
-    (pl.scan_parquet(PARTS / "*.parquet")
-        .sink_parquet(config.LOWLEVEL))
+    (pl.scan_parquet(PARTS / "*.parquet").sink_parquet(config.LOWLEVEL))
     print(f"wrote {config.LOWLEVEL}: {written:,} rows", flush=True)
 
 

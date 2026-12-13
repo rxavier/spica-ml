@@ -58,7 +58,7 @@ ranker = SpicaRanker.from_pretrained("rxavier/spica-ranker")
 context = [{"lowlevel": [...], "vectors": [...], "year": 1998}, ...]  # oldest first
 candidates = [{"lowlevel": [...], "vectors": [...], "year": 2001}, ...]
 
-scores = ranker.score(context, candidates)     # [n_candidates]
+scores = ranker.score(context, candidates)  # [n_candidates]
 best = candidates[int(scores.argmax())]
 ```
 
@@ -86,8 +86,8 @@ worker does not have to carry torch just to score.
 from numpy_runner import Ranker, fetch
 
 ranker = Ranker.load(fetch("~/.cache/spica-ranker"))
-emb = ranker.encode(lowlevel, year)             # (n, 377) -> (n, 256)
-scores = ranker.score(context_emb, cand_emb)    # (1-6, 256), (n, 256)
+emb = ranker.encode(lowlevel, year)  # (n, 377) -> (n, 256)
+scores = ranker.score(context_emb, cand_emb)  # (1-6, 256), (n, 256)
 ```
 
 Parity with the torch module: max abs error ~3e-6.

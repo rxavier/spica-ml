@@ -68,8 +68,9 @@ def _sample_group(rng, pool_rows, pos_pool, pool_vec, mean, band, want):
     return np.array(picked) if picked else np.zeros(0, dtype=np.int64)
 
 
-def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
-                 device: str = "cuda", seed: int = 0) -> dict:
+def group_scores(
+    model, split: str, shape: str, k: int, limit: int = 20000, device: str = "cuda", seed: int = 0
+) -> dict:
     data = SplitData(split)
     pool = PoolData()
     rows_all = np.arange(len(data))
@@ -85,21 +86,26 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
     means = _context_means(data, rows_all)
     pos_cos = (_unit(pool_vec[pos_pool[rows_all]]) * means).sum(-1)
     lo, hi = BANDS.get(shape, (-9.9, 9.9))
-    eligible = np.flatnonzero((pos_cos >= lo) & (pos_cos < hi)) if shape in BANDS \
+    eligible = (
+        np.flatnonzero((pos_cos >= lo) & (pos_cos < hi))
+        if shape in BANDS
         else np.arange(len(rows_all))
+    )
 
     batch = 128
     chunks, cos_chunks = [], []
     for start in range(0, len(eligible), batch):
-        idx = eligible[start: start + batch]
+        idx = eligible[start : start + batch]
         rows = rows_all[idx]
         cand = np.full((len(idx), k - 1), -1, dtype=np.int64)
         if shape == "mixed":
             slots = k - 1
             base, extra = divmod(slots, 3)
-            plan = {"close": base + (1 if extra > 0 else 0),
-                    "mid": base + (1 if extra > 1 else 0),
-                    "far": base}
+            plan = {
+                "close": base + (1 if extra > 0 else 0),
+                "mid": base + (1 if extra > 1 else 0),
+                "far": base,
+            }
         else:
             plan = {shape: k - 1}
         for i, (r, p) in enumerate(zip(rows, pos_pool[rows])):
@@ -107,8 +113,9 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
             got = []
             for band, want in plan.items():
                 if want:
-                    got.extend(_sample_group(rng, pool_rows, pos_pool, pool_vec, means[idx[i]],
-                                             band, want))
+                    got.extend(
+                        _sample_group(rng, pool_rows, pos_pool, pool_vec, means[idx[i]], band, want)
+                    )
             got = [g for g in got if pos_pool[g] != p][: k - 1]
             if len(got) < k - 1:
                 got = [-1] * (k - 1)
@@ -120,23 +127,46 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
         cand_ids = pos_pool[cand]
         feats = pool.batch(cand_ids.reshape(-1))
         n = len(rows)
-        artist = torch.cat([torch.from_numpy(np.asarray(data.pos_artist)[rows]).unsqueeze(1),
-                            feats["artist"].reshape(n, k - 1)], dim=1).to(device)
+        artist = torch.cat(
+            [
+                torch.from_numpy(np.asarray(data.pos_artist)[rows]).unsqueeze(1),
+                feats["artist"].reshape(n, k - 1),
+            ],
+            dim=1,
+        ).to(device)
         year = torch.cat(
-            [year_features(np.asarray(data.pos_year)[rows], data.year_mean,
-                           data.year_std).unsqueeze(1),
-             feats["year"].reshape(n, k - 1, -1)], dim=1).to(device)
-        genre = torch.cat([torch.from_numpy(unpack_genre(np.asarray(data.pos_genre)[rows])).unsqueeze(1),
-                           feats["genre"].reshape(n, k - 1, -1)], dim=1).to(device)
-        lowlevel = torch.cat([data.lowlevel_of(np.asarray(data.pos_pool)[rows]).unsqueeze(1),
-                              feats["lowlevel"].reshape(n, k - 1, -1)], dim=1).to(device)
-        mask = (torch.arange(config.N_CTX)[None, :]
-                < torch.as_tensor(np.asarray(data.ctx_len)[rows])[:, None]).to(device)
+            [
+                year_features(
+                    np.asarray(data.pos_year)[rows], data.year_mean, data.year_std
+                ).unsqueeze(1),
+                feats["year"].reshape(n, k - 1, -1),
+            ],
+            dim=1,
+        ).to(device)
+        genre = torch.cat(
+            [
+                torch.from_numpy(unpack_genre(np.asarray(data.pos_genre)[rows])).unsqueeze(1),
+                feats["genre"].reshape(n, k - 1, -1),
+            ],
+            dim=1,
+        ).to(device)
+        lowlevel = torch.cat(
+            [
+                data.lowlevel_of(np.asarray(data.pos_pool)[rows]).unsqueeze(1),
+                feats["lowlevel"].reshape(n, k - 1, -1),
+            ],
+            dim=1,
+        ).to(device)
+        mask = (
+            torch.arange(config.N_CTX)[None, :]
+            < torch.as_tensor(np.asarray(data.ctx_len)[rows])[:, None]
+        ).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
                 torch.from_numpy(np.asarray(data.ctx_artist)[rows]).to(device),
-                year_features(np.asarray(data.ctx_year)[rows], data.year_mean,
-                              data.year_std).to(device),
+                year_features(np.asarray(data.ctx_year)[rows], data.year_mean, data.year_std).to(
+                    device
+                ),
                 torch.from_numpy(unpack_genre(np.asarray(data.ctx_genre)[rows])).to(device),
                 data.lowlevel_of(np.asarray(data.ctx_pool)[rows]).to(device),
                 mask,
@@ -146,10 +176,12 @@ def group_scores(model, split: str, shape: str, k: int, limit: int = 20000,
             )
         chunks.append(logits.float().cpu().numpy())
         # Same groups, scored by plain cosine to the context mean.
-        cos_scores = np.column_stack([
-            (_unit(pool_vec[pos_pool[rows]]) * means[idx]).sum(-1),
-            (_unit(pool_vec[cand_ids]) * means[idx][:, None, :]).sum(-1),
-        ])
+        cos_scores = np.column_stack(
+            [
+                (_unit(pool_vec[pos_pool[rows]]) * means[idx]).sum(-1),
+                (_unit(pool_vec[cand_ids]) * means[idx][:, None, :]).sum(-1),
+            ]
+        )
         cos_chunks.append(cos_scores)
 
     scores = np.concatenate(chunks, axis=0)
@@ -183,8 +215,10 @@ def main() -> None:
     print(f"{'shape':8s} {'rows':>7s} {'r@1':>7s} {'hit@3':>7s} {'p_better':>9s} {'cos r@1':>9s}")
     for shape in args.shapes:
         r = group_scores(model, args.split, shape, args.k, limit=args.limit, device=args.device)
-        print(f"{r['shape']:8s} {r['rows']:7d} {r['r@1']:7.3f} {r['hit@3']:7.3f} "
-              f"{r['p_better']:9.3f} {r['cos_r@1']:9.3f}")
+        print(
+            f"{r['shape']:8s} {r['rows']:7d} {r['r@1']:7.3f} {r['hit@3']:7.3f} "
+            f"{r['p_better']:9.3f} {r['cos_r@1']:9.3f}"
+        )
 
 
 if __name__ == "__main__":

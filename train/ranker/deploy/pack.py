@@ -16,8 +16,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import save_file
 
-DROP = ("encoder.artist_emb.", "encoder.artist_net.", "encoder.genre_net.",
-        "encoder.ab_net.")
+DROP = ("encoder.artist_emb.", "encoder.artist_net.", "encoder.genre_net.", "encoder.ab_net.")
 
 
 def released_state(model_state: dict) -> dict:
@@ -72,11 +71,14 @@ def main() -> None:
         "year_std": meta["year_std"],
         "feature_contract": {
             "lowlevel": f"{low_dim} Essentia numeric low-level descriptors, raw "
-                        "units, in lowlevel_columns order; standardised here",
-            "vectors": (f"{vec_dim} Essentia vector means (mfcc, gfcc, barkbands, "
-                        "erbbands, melbands) in vector_columns order; standardised "
-                        "here. Absent vector_dim=0 models take lowlevel + year only.")
-                       if vec_dim else "not used by this model",
+            "units, in lowlevel_columns order; standardised here",
+            "vectors": (
+                f"{vec_dim} Essentia vector means (mfcc, gfcc, barkbands, "
+                "erbbands, melbands) in vector_columns order; standardised "
+                "here. Absent vector_dim=0 models take lowlevel + year only."
+            )
+            if vec_dim
+            else "not used by this model",
             "year": "earliest MusicBrainz official release year, 0 when unknown",
         },
     }
@@ -87,8 +89,10 @@ def main() -> None:
     shutil.copy(here / "numpy_runner.py", out / "numpy_runner.py")
     shutil.copy(here / "README.md", out / "README.md")
     n = sum(v.numel() for v in state.values())
-    print(f"wrote {out}: {len(state)} tensors, {n:,} parameters, "
-          + ", ".join(sorted(p.name for p in out.iterdir())))
+    print(
+        f"wrote {out}: {len(state)} tensors, {n:,} parameters, "
+        + ", ".join(sorted(p.name for p in out.iterdir()))
+    )
 
 
 if __name__ == "__main__":

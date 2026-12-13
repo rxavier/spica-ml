@@ -16,7 +16,6 @@ def k(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
-
 def _maps():
     global _MAPS
     if _MAPS is not None:

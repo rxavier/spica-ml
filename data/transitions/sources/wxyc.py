@@ -60,8 +60,10 @@ def fetch(start: str, end: str):
                         continue
                     r.raise_for_status()
                     with conn:
-                        conn.execute("insert or replace into windows values (?,?,?)",
-                                     (s, int(time.time()), r.text))
+                        conn.execute(
+                            "insert or replace into windows values (?,?,?)",
+                            (s, int(time.time()), r.text),
+                        )
                     ok[0] += 1
                     break
                 except Exception:
@@ -75,12 +77,27 @@ def fetch(start: str, end: str):
 def build() -> None:
     conn = wxyc_store.connect()
     if conn.execute("select count(*) from plays").fetchone()[0]:
-        keys = ("airdate", "pid", "programme", "position", "offset", "duration", "gap_next",
-                "artist", "title", "release_year", "station_tags")
-        rows = [dict(zip(keys, r), station="wxyc", artist_mbid=None)
-                for r in conn.execute("select airdate, pid, programme, position, offset, "
-                                      "duration, gap_next, artist, title, release_year, "
-                                      "station_tags from plays order by airdate, pid, position")]
+        keys = (
+            "airdate",
+            "pid",
+            "programme",
+            "position",
+            "offset",
+            "duration",
+            "gap_next",
+            "artist",
+            "title",
+            "release_year",
+            "station_tags",
+        )
+        rows = [
+            dict(zip(keys, r), station="wxyc", artist_mbid=None)
+            for r in conn.execute(
+                "select airdate, pid, programme, position, offset, "
+                "duration, gap_next, artist, title, release_year, "
+                "station_tags from plays order by airdate, pid, position"
+            )
+        ]
         for r in rows:
             r["station_tags"] = json.loads(r["station_tags"]) if r["station_tags"] else []
         conn.close()
@@ -117,18 +134,27 @@ def build() -> None:
                         gap = int((n2 - start).total_seconds())
                     except Exception:
                         gap = None
-                rows.append({
-                    "station": "wxyc", "airdate": start.date().isoformat(),
-                    "pid": str(show_id), "programme": show.get("show_name") or show.get("dj_name"),
-                    "position": int(e.get("play_order") or i), "offset": int(start.timestamp()),
-                    "duration": None, "gap_next": gap,
-                    "artist": e["artist_name"], "title": e["track_title"],
-                    "artist_mbid": None,
-                    "release_year": e.get("release_year"),
-                    "station_tags": [str(t) for t in
-                                     (e.get("styles") or []) + (e.get("genres") or [])
-                                     if str(t).strip().lower() != "non-music"],
-                })
+                rows.append(
+                    {
+                        "station": "wxyc",
+                        "airdate": start.date().isoformat(),
+                        "pid": str(show_id),
+                        "programme": show.get("show_name") or show.get("dj_name"),
+                        "position": int(e.get("play_order") or i),
+                        "offset": int(start.timestamp()),
+                        "duration": None,
+                        "gap_next": gap,
+                        "artist": e["artist_name"],
+                        "title": e["track_title"],
+                        "artist_mbid": None,
+                        "release_year": e.get("release_year"),
+                        "station_tags": [
+                            str(t)
+                            for t in (e.get("styles") or []) + (e.get("genres") or [])
+                            if str(t).strip().lower() != "non-music"
+                        ],
+                    }
+                )
     conn.close()
     _write(rows)
 
@@ -160,33 +186,41 @@ def compact() -> None:
             rows = []
             for e in entries:
                 try:
-                    start = dt.datetime.fromisoformat(
-                        str(e.get("add_time")).replace("Z", "+00:00"))
+                    start = dt.datetime.fromisoformat(str(e.get("add_time")).replace("Z", "+00:00"))
                 except Exception:
                     continue
                 rows.append((start, e))
             for j, (start, e) in enumerate(rows):
                 gap = int((rows[j + 1][0] - start).total_seconds()) if j + 1 < len(rows) else None
-                tags = [str(t) for t in (e.get("styles") or []) + (e.get("genres") or [])
-                        if str(t).strip().lower() != "non-music"]
-                buf.append((
-                    start.date().isoformat(), str(show_id),
-                    show.get("show_name") or show.get("dj_name"),
-                    int(e.get("play_order") or j), int(start.timestamp()), None, gap,
-                    e["artist_name"], e["track_title"], e.get("release_year"),
-                    json.dumps(tags) if tags else None,
-                ))
+                tags = [
+                    str(t)
+                    for t in (e.get("styles") or []) + (e.get("genres") or [])
+                    if str(t).strip().lower() != "non-music"
+                ]
+                buf.append(
+                    (
+                        start.date().isoformat(),
+                        str(show_id),
+                        show.get("show_name") or show.get("dj_name"),
+                        int(e.get("play_order") or j),
+                        int(start.timestamp()),
+                        None,
+                        gap,
+                        e["artist_name"],
+                        e["track_title"],
+                        e.get("release_year"),
+                        json.dumps(tags) if tags else None,
+                    )
+                )
         if len(buf) >= 50_000:
             with conn:
-                conn.executemany("insert or replace into plays values "
-                                 "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+                conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)", buf)
             buf.clear()
         if i % 50 == 0:
             print(f"  windows {i:,}", flush=True)
     if buf:
         with conn:
-            conn.executemany("insert or replace into plays values "
-                             "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+            conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)", buf)
     print("clearing bodies", flush=True)
     with conn:
         conn.execute("update windows set body=''")
@@ -200,8 +234,10 @@ def _write(rows: list[dict]) -> None:
     out = config.WXYC_DIR / "plays.parquet"
     df = pl.DataFrame(rows, infer_schema_length=None)
     df.sort(["airdate", "pid", "position"]).write_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows "
-          f"and {df['airdate'].n_unique():,} days")
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows "
+        f"and {df['airdate'].n_unique():,} days"
+    )
 
 
 def main() -> None:

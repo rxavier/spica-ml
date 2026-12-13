@@ -143,6 +143,7 @@ if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--wanted", required=True,
-                    help="parquet with an album_mbid column (release-group GIDs)")
+    ap.add_argument(
+        "--wanted", required=True, help="parquet with an album_mbid column (release-group GIDs)"
+    )
     run(Path(ap.parse_args().wanted))

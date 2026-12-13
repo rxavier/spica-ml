@@ -31,23 +31,28 @@ class Ranker(nn.Module):
         if cfg.use_transformer:
             self.pos_emb = nn.Embedding(n_ctx, d)
             layer = nn.TransformerEncoderLayer(
-                d_model=d, nhead=cfg.nhead, dim_feedforward=cfg.ff, dropout=cfg.dropout,
-                activation="gelu", batch_first=True, norm_first=True,
+                d_model=d,
+                nhead=cfg.nhead,
+                dim_feedforward=cfg.ff,
+                dropout=cfg.dropout,
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
             )
-            self.ctx_enc = nn.TransformerEncoder(layer, num_layers=cfg.layers,
-                                                 enable_nested_tensor=False)
+            self.ctx_enc = nn.TransformerEncoder(
+                layer, num_layers=cfg.layers, enable_nested_tensor=False
+            )
             self.ctx_norm = nn.LayerNorm(d)
-            self.cross = nn.MultiheadAttention(d, cfg.nhead, dropout=cfg.dropout,
-                                               batch_first=True)
+            self.cross = nn.MultiheadAttention(d, cfg.nhead, dropout=cfg.dropout, batch_first=True)
             self.cross_norm = nn.LayerNorm(d)
         self.use_delta = cfg.use_delta
         if cfg.use_delta:
-            self.delta_net = nn.Sequential(
-                nn.Linear(cfg.delta_dim, d), nn.GELU(), nn.LayerNorm(d)
-            )
+            self.delta_net = nn.Sequential(nn.Linear(cfg.delta_dim, d), nn.GELU(), nn.LayerNorm(d))
         self.head = nn.Sequential(
-            nn.Linear((4 if cfg.use_delta else 3) * d, d), nn.GELU(),
-            nn.Dropout(cfg.dropout), nn.Linear(d, 1)
+            nn.Linear((4 if cfg.use_delta else 3) * d, d),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
+            nn.Linear(d, 1),
         )
 
     def encode_tracks(
@@ -91,12 +96,14 @@ class Ranker(nn.Module):
             ctx = self.ctx_enc(ctx, src_key_padding_mask=~ctx_mask)
             ctx = self.ctx_norm(ctx)
         weights = ctx_mask.to(ctx.dtype)
-        summary = (ctx * weights.unsqueeze(-1)).sum(dim=1) / weights.sum(dim=1, keepdim=True
-                                                                        ).clamp(min=1.0)
+        summary = (ctx * weights.unsqueeze(-1)).sum(dim=1) / weights.sum(dim=1, keepdim=True).clamp(
+            min=1.0
+        )
         return ctx, summary
 
-    def anchor_delta(self, ctx_lowlevel: torch.Tensor, ctx_mask: torch.Tensor,
-                     cand_lowlevel: torch.Tensor) -> torch.Tensor:
+    def anchor_delta(
+        self, ctx_lowlevel: torch.Tensor, ctx_mask: torch.Tensor, cand_lowlevel: torch.Tensor
+    ) -> torch.Tensor:
         """Candidate minus the most recent context track, per raw feature.
 
         The encoder stays context-free so the catalogue can be precomputed; this is
@@ -118,8 +125,7 @@ class Ranker(nn.Module):
     ) -> torch.Tensor:
         """Logits of shape [batch, candidates] for precomputed candidate embeddings."""
         if self.use_transformer and ctx is not None and ctx_mask is not None:
-            attended, _ = self.cross(cand, ctx, ctx, key_padding_mask=~ctx_mask,
-                                     need_weights=False)
+            attended, _ = self.cross(cand, ctx, ctx, key_padding_mask=~ctx_mask, need_weights=False)
             cand = self.cross_norm(cand + attended)
         ctx = summary.unsqueeze(1).expand_as(cand)
         parts = [cand, ctx, cand * ctx]
@@ -142,8 +148,7 @@ class Ranker(nn.Module):
         cand_lowlevel: torch.Tensor,
     ) -> torch.Tensor:
         """Return logits of shape [batch, candidates] with the positive first."""
-        ctx, summary = self.encode_context(ctx_artist, ctx_year, ctx_genre,
-                                           ctx_lowlevel, ctx_mask)
+        ctx, summary = self.encode_context(ctx_artist, ctx_year, ctx_genre, ctx_lowlevel, ctx_mask)
         cand = self.encode_tracks(cand_artist, cand_year, cand_genre, cand_lowlevel)
         delta: torch.Tensor | None = None
         if self.use_delta:

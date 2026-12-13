@@ -82,13 +82,13 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
     stations = stations or STATIONS
     conn = bbc_store.connect()
     done = {(r[0], r[1]) for r in conn.execute("select station, airdate from schedules")}
-    days = [(s, d) for s in stations for d in _dates(start, end)
-            if (s, d.isoformat()) not in done]
+    days = [(s, d) for s in stations for d in _dates(start, end) if (s, d.isoformat()) not in done]
     print(f"days to fetch: {len(days):,} (cached: {len(done):,})", flush=True)
 
     limits = httpx.Limits(max_connections=CONCURRENCY, max_keepalive_connections=CONCURRENCY)
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA}, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         sem = asyncio.Semaphore(CONCURRENCY)
         seen = [0]
 
@@ -97,8 +97,10 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
             body = await _get(client, sem, f"{BASE}/schedules/{stations[station]}/{d:%Y/%m/%d}")
             if body:
                 with conn:
-                    conn.execute("insert or replace into schedules values (?,?,?,?)",
-                                 (station, d.isoformat(), int(time.time()), body))
+                    conn.execute(
+                        "insert or replace into schedules values (?,?,?,?)",
+                        (station, d.isoformat(), int(time.time()), body),
+                    )
             seen[0] += 1
             if seen[0] % 500 == 0:
                 print(f"  schedules {seen[0]}/{len(days)}", flush=True)
@@ -109,7 +111,8 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
         pids: set[str] = set()
         marks = ",".join("?" for _ in stations)
         for (body,) in conn.execute(
-                f"select body from schedules where station in ({marks})", list(stations)):
+            f"select body from schedules where station in ({marks})", list(stations)
+        ):
             pids.update(PID.findall(body))
         pids = sorted(p for p in pids if p not in have)
         print(f"programmes to fetch: {len(pids):,}", flush=True)
@@ -120,8 +123,10 @@ async def fetch(start: str, end: str, stations: dict[str, str] | None = None):
             body = await _get(client, sem, f"{BASE}/programmes/{pid}/segments.json")
             if body:
                 with conn:
-                    conn.execute("insert or replace into segments values (?,?,?)",
-                                 (pid, int(time.time()), body))
+                    conn.execute(
+                        "insert or replace into segments values (?,?,?)",
+                        (pid, int(time.time()), body),
+                    )
                 ok[0] += 1
             seen[0] += 1
             if seen[0] % 500 == 0:
@@ -168,11 +173,31 @@ def build() -> None:
     """
     conn = bbc_store.connect()
     if conn.execute("select count(*) from plays").fetchone()[0]:
-        rows = [dict(zip(("station", "airdate", "pid", "programme", "position", "offset",
-                          "duration", "gap_next", "artist", "title", "artist_mbid"), r))
-                for r in conn.execute("select station, airdate, pid, programme, position, "
-                                      "offset, duration, gap_next, artist, title, artist_mbid "
-                                      "from plays order by station, airdate, pid, position")]
+        rows = [
+            dict(
+                zip(
+                    (
+                        "station",
+                        "airdate",
+                        "pid",
+                        "programme",
+                        "position",
+                        "offset",
+                        "duration",
+                        "gap_next",
+                        "artist",
+                        "title",
+                        "artist_mbid",
+                    ),
+                    r,
+                )
+            )
+            for r in conn.execute(
+                "select station, airdate, pid, programme, position, "
+                "offset, duration, gap_next, artist, title, artist_mbid "
+                "from plays order by station, airdate, pid, position"
+            )
+        ]
         conn.close()
         _write(rows)
         return
@@ -201,10 +226,21 @@ def build() -> None:
             gap = None
             if i + 1 < len(segs) and offset is not None and segs[i + 1][0] is not None and duration:
                 gap = segs[i + 1][0] - (offset + duration)
-            buf.append({"station": station, "airdate": airdate, "pid": pid,
-                        "programme": title, "position": i, "offset": offset,
-                        "duration": duration, "gap_next": gap,
-                        "artist": artist, "title": track, "artist_mbid": mbid})
+            buf.append(
+                {
+                    "station": station,
+                    "airdate": airdate,
+                    "pid": pid,
+                    "programme": title,
+                    "position": i,
+                    "offset": offset,
+                    "duration": duration,
+                    "gap_next": gap,
+                    "artist": artist,
+                    "title": track,
+                    "artist_mbid": mbid,
+                }
+            )
         if len(buf) >= 100_000:
             part = config.BBC_DIR / f"part-{n:04d}.parquet"
             pl.DataFrame(buf).write_parquet(part)
@@ -223,15 +259,19 @@ def build() -> None:
         return
 
     out = config.BBC_DIR / "plays.parquet"
-    (pl.scan_parquet([str(p) for p in parts])
-       .sort(["airdate", "pid", "position"])
-       .sink_parquet(out))
+    (
+        pl.scan_parquet([str(p) for p in parts])
+        .sort(["airdate", "pid", "position"])
+        .sink_parquet(out)
+    )
     for p in parts:
         p.unlink()
 
     df = pl.read_parquet(out, columns=["airdate", "pid"])
-    print(f"wrote {out}: {df.height:,} segments over {df['pid'].n_unique():,} programmes "
-          f"and {df['airdate'].n_unique():,} days")
+    print(
+        f"wrote {out}: {df.height:,} segments over {df['pid'].n_unique():,} programmes "
+        f"and {df['airdate'].n_unique():,} days"
+    )
     print(pl.read_parquet(out, columns=["airdate", "pid", "artist", "title"]).head(5))
 
 
@@ -248,8 +288,10 @@ def compact() -> None:
             meta.setdefault(pid, (station, airdate))
     print(f"programmes: {len(meta):,}", flush=True)
     with conn:
-        conn.executemany("insert or replace into programmes values (?,?,?)",
-                         [(pid, s_, a) for pid, (s_, a) in meta.items()])
+        conn.executemany(
+            "insert or replace into programmes values (?,?,?)",
+            [(pid, s_, a) for pid, (s_, a) in meta.items()],
+        )
 
     n = 0
     buf = []
@@ -266,20 +308,17 @@ def compact() -> None:
             gap = None
             if i + 1 < len(segs) and offset is not None and segs[i + 1][0] is not None and duration:
                 gap = segs[i + 1][0] - (offset + duration)
-            buf.append((station, airdate, pid, None, i, offset, duration, gap, artist,
-                        track, mbid))
+            buf.append((station, airdate, pid, None, i, offset, duration, gap, artist, track, mbid))
         n += 1
         if len(buf) >= 50_000:
             with conn:
-                conn.executemany("insert or replace into plays values "
-                                 "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+                conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)", buf)
             buf.clear()
         if n % 5000 == 0:
             print(f"  programmes {n:,}", flush=True)
     if buf:
         with conn:
-            conn.executemany("insert or replace into plays values "
-                             "(?,?,?,?,?,?,?,?,?,?,?)", buf)
+            conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)", buf)
     print("clearing bodies", flush=True)
     with conn:
         conn.execute("update schedules set body=''")
@@ -293,8 +332,7 @@ def compact() -> None:
 def _write(rows: list[dict]) -> None:
     out = config.BBC_DIR / "plays.parquet"
     df = pl.DataFrame(rows, infer_schema_length=None)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} programmes",
-          flush=True)
+    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} programmes", flush=True)
     df.sort(["station", "airdate", "pid", "position"]).write_parquet(out)
 
 

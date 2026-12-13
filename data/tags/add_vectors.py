@@ -16,8 +16,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-PREFIXES = (("mfcc", 13), ("gfcc", 13), ("barkbands", 27), ("erbbands", 40),
-            ("melbands", 40))
+PREFIXES = (("mfcc", 13), ("gfcc", 13), ("barkbands", 27), ("erbbands", 40), ("melbands", 40))
 
 
 def columns() -> list[str]:
@@ -43,9 +42,15 @@ def main() -> None:
         raise SystemExit(f"{missing} recording(s) have no vector block; refusing")
 
     out = Path(args.out)
-    np.savez(out, X=np.concatenate([X.astype(np.float32), block], axis=1),
-             Y=d["Y"], artist=d["artist"], mbid=mbid, targets=d["targets"],
-             vector_columns=np.array(names))
+    np.savez(
+        out,
+        X=np.concatenate([X.astype(np.float32), block], axis=1),
+        Y=d["Y"],
+        artist=d["artist"],
+        mbid=mbid,
+        targets=d["targets"],
+        vector_columns=np.array(names),
+    )
     print(f"wrote {out}: {X.shape[0]:,} rows, {X.shape[1]} + {block.shape[1]} inputs")
 
 

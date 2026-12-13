@@ -43,10 +43,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE plays RENAME TO plays_old")
             conn.executescript(SCHEMA)
             conn.execute(
-                "INSERT INTO days SELECT 'triplej', airdate, fetched_at, body FROM days_old")
+                "INSERT INTO days SELECT 'triplej', airdate, fetched_at, body FROM days_old"
+            )
             conn.execute(
                 "INSERT INTO plays SELECT 'triplej', airdate, position, offset, artist, "
-                "title, duration, release_year FROM plays_old")
+                "title, duration, release_year FROM plays_old"
+            )
             conn.execute("DROP TABLE days_old")
             conn.execute("DROP TABLE plays_old")
         print("abc store migrated to (station, airdate)", flush=True)

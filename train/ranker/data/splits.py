@@ -21,8 +21,9 @@ def _digest(name: str) -> int:
     return int.from_bytes(hashlib.blake2b(name.encode("utf-8"), digest_size=8).digest(), "big")
 
 
-def heldout_artists(prep: Path | None = None, every: int = 10,
-                    min_plays: int = 50) -> tuple[np.ndarray, dict]:
+def heldout_artists(
+    prep: Path | None = None, every: int = 10, min_plays: int = 50
+) -> tuple[np.ndarray, dict]:
     """Boolean mask over artist ids; index 0 (OOV) is never held out."""
     prep = prep or config.PREP
     meta = load_meta(prep)

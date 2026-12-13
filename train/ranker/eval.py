@@ -65,15 +65,14 @@ class _Positives:
     """The catalogue features of sampled rows' positives."""
 
     def __init__(self, data: SplitData, picks: np.ndarray, pool: PoolData):
-        self.ids = np.asarray(data.pos_pool)[picks]                # [n, keys]
+        self.ids = np.asarray(data.pos_pool)[picks]  # [n, keys]
         features = pool.batch(self.ids.reshape(-1))
         n, k = self.ids.shape
         self.artist = features["artist"].reshape(n, k)
         self.year = features["year"].reshape(n, k, -1)
         self.genre = features["genre"].reshape(n, k, -1)
         self.lowlevel = features["lowlevel"].reshape(n, k, -1)
-        self.vectors = (features["vectors"].reshape(n, k, -1)
-                        if "vectors" in features else None)
+        self.vectors = features["vectors"].reshape(n, k, -1) if "vectors" in features else None
 
 
 def _mbid_of_pool(prep=None) -> np.ndarray:
@@ -83,9 +82,16 @@ def _mbid_of_pool(prep=None) -> np.ndarray:
     return np.array([i.split(":", 1)[1] if ":" in i else i for i in ids])
 
 
-def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128,
-                  device: str = "cpu", seed: int = 0, limit: int = 0,
-                  row_subset: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+def pooled_scores(
+    model,
+    data: SplitData,
+    keys: int = 256,
+    batch_size: int = 128,
+    device: str = "cpu",
+    seed: int = 0,
+    limit: int = 0,
+    row_subset: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     # evaluations are normally called mid-training, where the model is in train
     # mode: without this, dropout stays active and every score is depressed
     model.eval()
@@ -97,44 +103,49 @@ def pooled_scores(model, data: SplitData, keys: int = 256, batch_size: int = 128
         # first-N would be one source, because rows are stored grouped by source
         rows = np.sort(np.random.default_rng(seed).permutation(len(rows))[:limit])
     by_source = _by_source(data, rows)
-    loader = DataLoader(torch.utils.data.Subset(data, rows), batch_size=batch_size,
-                        shuffle=False, num_workers=0)
+    loader = DataLoader(
+        torch.utils.data.Subset(data, rows), batch_size=batch_size, shuffle=False, num_workers=0
+    )
     out = []
     for batch in loader:
         n = batch["pos_lowlevel"].shape[0]
-        batch_rows = rows[len(out) * batch_size: len(out) * batch_size + n]
+        batch_rows = rows[len(out) * batch_size : len(out) * batch_size + n]
         src = np.asarray(data.source)[batch_rows]
-        picks = np.stack([
-            rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
-            for s in src
-        ])
+        picks = np.stack(
+            [
+                rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
+                for s in src
+            ]
+        )
         cand = _Positives(data, picks, pool)
 
         artist = torch.cat([batch["pos_artist"].unsqueeze(1), cand.artist], dim=1).to(device)
         year = torch.cat([batch["pos_year"].unsqueeze(1), cand.year], dim=1).to(device)
         genre = torch.cat([batch["pos_genre"].unsqueeze(1), cand.genre], dim=1).to(device)
-        lowlevel = torch.cat([batch["pos_lowlevel"].unsqueeze(1), cand.lowlevel],
-                             dim=1).to(device)
+        lowlevel = torch.cat([batch["pos_lowlevel"].unsqueeze(1), cand.lowlevel], dim=1).to(device)
         vectors = None
         if cand.vectors is not None and "pos_vectors" in batch:
-            vectors = torch.cat([batch["pos_vectors"].unsqueeze(1), cand.vectors],
-                                dim=1).to(device)
+            vectors = torch.cat([batch["pos_vectors"].unsqueeze(1), cand.vectors], dim=1).to(device)
         ctx_vectors = batch["ctx_vectors"].to(device) if "ctx_vectors" in batch else None
         mask = _ctx_mask(batch["ctx_len"]).to(device)
         with torch.no_grad():
             ctx, summary = model.encode_context(
                 batch["ctx_artist"].to(device),
-                batch["ctx_year"].to(device), batch["ctx_genre"].to(device),
-                batch["ctx_lowlevel"].to(device), mask,
+                batch["ctx_year"].to(device),
+                batch["ctx_genre"].to(device),
+                batch["ctx_lowlevel"].to(device),
+                mask,
                 ctx_vectors=ctx_vectors,
             )
             delta = None
             if getattr(model, "use_delta", False):
-                delta = model.anchor_delta(
-                    batch["ctx_lowlevel"].to(device), mask, lowlevel)
+                delta = model.anchor_delta(batch["ctx_lowlevel"].to(device), mask, lowlevel)
             logits = model.score(
-                summary, model.encode_tracks(artist, year, genre, lowlevel, vectors),
-                ctx, mask, delta=delta,
+                summary,
+                model.encode_tracks(artist, year, genre, lowlevel, vectors),
+                ctx,
+                mask,
+                delta=delta,
             )
             # The same recording under another source is the same answer, not a
             # competitor: make it a tie so it cannot count as a miss.
@@ -190,8 +201,11 @@ def stratified(scores, data: SplitData, rows: np.ndarray) -> dict:
         out["macro"] = {k: float(np.mean([m[k] for m in big])) for k in keys}
         out["macro"]["sources"] = len(big)
     ctx_len = np.asarray(data.ctx_len)[rows]
-    for label, keep in (("ctx_len:1", ctx_len == 1), ("ctx_len:2", ctx_len == 2),
-                        ("ctx_len:3+", ctx_len >= 3)):
+    for label, keep in (
+        ("ctx_len:1", ctx_len == 1),
+        ("ctx_len:2", ctx_len == 2),
+        ("ctx_len:3+", ctx_len >= 3),
+    ):
         if keep.any():
             out[label] = metrics(ranks(scores[keep]), n_cand)
     cold = load_mask(data.split, "cold.npy")
@@ -226,13 +240,26 @@ def source_rows(data: SplitData, sources: list[str] | None) -> np.ndarray | None
     return np.flatnonzero(np.isin(np.asarray(data.source), codes))
 
 
-def pooled_evaluate(model, split: str = "test", keys: int = 256, device: str = "cpu",
-                    batch_size: int = 128, name: str = "", limit: int = 0,
-                    sources: list[str] | None = None) -> dict:
+def pooled_evaluate(
+    model,
+    split: str = "test",
+    keys: int = 256,
+    device: str = "cpu",
+    batch_size: int = 128,
+    name: str = "",
+    limit: int = 0,
+    sources: list[str] | None = None,
+) -> dict:
     data = SplitData(split)
-    scores, rows = pooled_scores(model, data, keys=keys, batch_size=batch_size,
-                                 device=device, limit=limit,
-                                 row_subset=source_rows(data, sources))
+    scores, rows = pooled_scores(
+        model,
+        data,
+        keys=keys,
+        batch_size=batch_size,
+        device=device,
+        limit=limit,
+        row_subset=source_rows(data, sources),
+    )
     result = stratified(scores, data, rows)
     result["split"] = split
     result["scorer"] = name

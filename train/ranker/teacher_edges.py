@@ -33,8 +33,9 @@ SPILL = Path(config.WORK) / "teacher" / "tmp"
 # The assembled output tree. SPICA_RAW is the published HF layout (context +
 # features only), so the local pipeline output has its own variable; the data
 # package is a separate uv project and cannot be imported here.
-OUTPUT = Path(os.environ.get(
-    "SPICA_OUTPUT", Path(__file__).resolve().parents[2] / "data" / "data" / "output"))
+OUTPUT = Path(
+    os.environ.get("SPICA_OUTPUT", Path(__file__).resolve().parents[2] / "data" / "data" / "output")
+)
 TRANSITIONS = OUTPUT / "transitions.parquet"
 RESOLVED = OUTPUT / "tracks_resolved.parquet"
 
@@ -52,8 +53,7 @@ def run(memory: str = "4GB", threads: int = 2) -> None:
     SELECT id, mbid FROM read_parquet('{RESOLVED}')
     WHERE mbid IS NOT NULL AND mbid <> ''
     """)
-    print("resolved ids", con.execute("SELECT count(*) FROM resolved").fetchone()[0],
-          flush=True)
+    print("resolved ids", con.execute("SELECT count(*) FROM resolved").fetchone()[0], flush=True)
 
     con.execute(f"""
     COPY (
@@ -73,8 +73,11 @@ def run(memory: str = "4GB", threads: int = 2) -> None:
               SELECT mbid_a AS mbid FROM read_parquet('{OUT}')
               UNION SELECT mbid_b FROM read_parquet('{OUT}')))
     """).fetchone()
-    print(f"edges {edges:,} distinct pairs ({weight:,} directed transitions) over "
-          f"{nodes:,} mbids -> {OUT}", flush=True)
+    print(
+        f"edges {edges:,} distinct pairs ({weight:,} directed transitions) over "
+        f"{nodes:,} mbids -> {OUT}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

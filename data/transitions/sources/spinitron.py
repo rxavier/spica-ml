@@ -41,15 +41,17 @@ from . import spinitron_store
 BASE = "https://spinitron.com"
 # The site 403s non-browser clients (TLS/UA fingerprint), so requests carry a
 # normal browser identity; the crawl rate stays polite.
-UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 HEADERS = {
     "User-Agent": UA,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
 CONCURRENCY = 6
-WINDOW_DAYS = 30          # the feed refuses ranges wider than ~45 days
+WINDOW_DAYS = 30  # the feed refuses ranges wider than ~45 days
 DEFAULT_STATIONS = ("WQSV", "WEVL", "KUAA")
 
 # Scheduler output rather than a programmer's sequence: overnight blocks and
@@ -57,7 +59,8 @@ DEFAULT_STATIONS = ("WQSV", "WEVL", "KUAA")
 # (12.7% of plays; --keep-generic/--skip-generic control the edges).
 GENERIC = re.compile(
     r"(?i)(overnight|automation|automated|continuous|music mix|non-stop|nonstop)"
-    r"|\d{1,2}/\d{1,2}/\d{2,4}")
+    r"|\d{1,2}/\d{1,2}/\d{2,4}"
+)
 
 # Shows whose title says what they are: metal and its close relatives. Used by
 # --metal-only, which backfills metal from stations that have no metal station
@@ -65,7 +68,8 @@ GENERIC = re.compile(
 # the site's rate limit, so the flag is untested beyond a sample.
 METAL = re.compile(
     r"(?i)\b(metal|metallic|thrash|deathcore|metalcore|grindcore|grind|doom|"
-    r"sludge|hardcore|punk|brutal|djent|screamo|goregrind|stoner)\b")
+    r"sludge|hardcore|punk|brutal|djent|screamo|goregrind|stoner)\b"
+)
 
 ROW = re.compile(r'<tr id="sp-(\d+)" class="spin-item" data-spin="([^"]*)"', re.S)
 CLOCK = re.compile(r'<td class="spin-time">\s*(?:<a[^>]*>)?([^<]+)', re.S)
@@ -137,14 +141,21 @@ async def all_stations(client: httpx.AsyncClient) -> list[str]:
     return sorted(set(re.findall(r'<option value="/([A-Za-z0-9_-]+)/">', page)))
 
 
-async def fetch(start: str, end: str, stations: tuple[str, ...] = DEFAULT_STATIONS,
-                concurrency: int = CONCURRENCY, refresh: bool = False,
-                metal_only: bool = False, every_station: bool = False,
-                skip_generic: bool = False) -> None:
+async def fetch(
+    start: str,
+    end: str,
+    stations: tuple[str, ...] = DEFAULT_STATIONS,
+    concurrency: int = CONCURRENCY,
+    refresh: bool = False,
+    metal_only: bool = False,
+    every_station: bool = False,
+    skip_generic: bool = False,
+) -> None:
     conn = spinitron_store.connect()
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(headers=HEADERS, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers=HEADERS, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         if every_station:
             stations = tuple(await all_stations(client))
             print(f"stations in directory: {len(stations)}", flush=True)
@@ -160,13 +171,16 @@ async def fetch(start: str, end: str, stations: tuple[str, ...] = DEFAULT_STATIO
                 if cached and not refresh:
                     body = cached["body"]
                 else:
-                    body = await _get(client, f"{BASE}/{station}/calendar-feed"
-                                              f"?timeslot=30&start={w_start}&end={w_end}")
+                    body = await _get(
+                        client,
+                        f"{BASE}/{station}/calendar-feed?timeslot=30&start={w_start}&end={w_end}",
+                    )
                     if body and _valid_json(body):
                         with conn:
                             conn.execute(
                                 "insert or replace into feeds values (?,?,?,?)",
-                                (station, w_start, int(time.time()), body))
+                                (station, w_start, int(time.time()), body),
+                            )
                 if body is None:
                     failed[0] += 1
                     print(f"  {station} {w_start}: feed FAILED", flush=True)
@@ -190,19 +204,21 @@ async def fetch(start: str, end: str, stations: tuple[str, ...] = DEFAULT_STATIO
                     except (IndexError, ValueError):
                         continue
                     refs[station][pl_id] = {
-                        "start": ev["start"], "title": ev.get("title") or "",
+                        "start": ev["start"],
+                        "title": ev.get("title") or "",
                         "category": (ev.get("data") or {}).get("category") or "",
                     }
             print(f"{station}: {len(refs[station]):,} airings in range", flush=True)
 
         # 2. playlist pages
         for station in stations:
-            have = {r[0] for r in conn.execute(
-                "select pl_id from playlists where station=?", (station,))}
+            have = {
+                r[0]
+                for r in conn.execute("select pl_id from playlists where station=?", (station,))
+            }
             todo = [p for p in sorted(refs[station]) if p not in have]
             done = [0]
-            print(f"{station}: {len(todo):,} playlists to fetch "
-                  f"(known {len(have):,})", flush=True)
+            print(f"{station}: {len(todo):,} playlists to fetch (known {len(have):,})", flush=True)
 
             page_fail = [0]
 
@@ -215,7 +231,8 @@ async def fetch(start: str, end: str, stations: tuple[str, ...] = DEFAULT_STATIO
                     with conn:
                         conn.execute(
                             "insert or replace into playlists values (?,?,?,?)",
-                            (station, pl_id, int(time.time()), text))
+                            (station, pl_id, int(time.time()), text),
+                        )
                 done[0] += 1
                 if done[0] % 500 == 0:
                     print(f"  {station} playlists {done[0]:,}/{len(todo):,}", flush=True)
@@ -226,8 +243,10 @@ async def fetch(start: str, end: str, stations: tuple[str, ...] = DEFAULT_STATIO
                 print(f"{station}: {page_fail[0]} playlist pages FAILED", flush=True)
     conn.close()
     if failed[0]:
-        print(f"WARNING: {failed[0]} requests failed and were not cached; "
-              f"re-run to pick them up", flush=True)
+        print(
+            f"WARNING: {failed[0]} requests failed and were not cached; re-run to pick them up",
+            flush=True,
+        )
     print("done", flush=True)
 
 
@@ -242,7 +261,8 @@ def _rows(body: str, start_iso: str) -> list[dict]:
             t = dt.datetime.combine(
                 start.date(),
                 dt.datetime.strptime(_clean(clock), "%I:%M %p").time(),
-                tzinfo=start.tzinfo)
+                tzinfo=start.tzinfo,
+            )
         except Exception:
             continue
         # a show can run past midnight; the clock has no date
@@ -256,13 +276,15 @@ def _rows(body: str, start_iso: str) -> list[dict]:
         title = (d.get("s") or "").strip()
         if not artist or not title:
             continue
-        rows.append({
-            "position": i,
-            "offset": int((t - start).total_seconds()),
-            "artist": artist,
-            "title": title,
-            "album": (d.get("r") or "").strip() or None,
-        })
+        rows.append(
+            {
+                "position": i,
+                "offset": int((t - start).total_seconds()),
+                "artist": artist,
+                "title": title,
+                "album": (d.get("r") or "").strip() or None,
+            }
+        )
     for a, b in zip(rows, rows[1:]):
         a["gap_next"] = b["offset"] - a["offset"]
     if rows:
@@ -299,14 +321,17 @@ def _compact(conn) -> int:
             except (IndexError, ValueError):
                 continue
             refs[(station, pl_id)] = ev["start"]
-    titles = {(st, pid): (ev.get("title") or "").strip()
-              for (st, pid), ev in _refs_with_meta(conn).items()}
+    titles = {
+        (st, pid): (ev.get("title") or "").strip()
+        for (st, pid), ev in _refs_with_meta(conn).items()
+    }
     n = 0
     # only pages that have not been parsed yet: build/compact stay incremental
     for station, pl_id, body in conn.execute(
-            "select station, pl_id, body from playlists p where p.body!='' "
-            "and not exists (select 1 from plays x "
-            "                where x.station=p.station and x.pl_id=p.pl_id)"):
+        "select station, pl_id, body from playlists p where p.body!='' "
+        "and not exists (select 1 from plays x "
+        "                where x.station=p.station and x.pl_id=p.pl_id)"
+    ):
         start_iso = refs.get((station, pl_id))
         if not start_iso:
             continue
@@ -318,13 +343,29 @@ def _compact(conn) -> int:
         with conn:
             conn.executemany(
                 "insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?)",
-                [(station, pl_id, airdate, title, None, r["position"], r["offset"],
-                  r["gap_next"], r["artist"], r["title"], r["album"]) for r in rows])
+                [
+                    (
+                        station,
+                        pl_id,
+                        airdate,
+                        title,
+                        None,
+                        r["position"],
+                        r["offset"],
+                        r["gap_next"],
+                        r["artist"],
+                        r["title"],
+                        r["album"],
+                    )
+                    for r in rows
+                ],
+            )
     # rows parsed before this fix have no programme: backfill from the feeds
     if titles:
         conn.executemany(
             "update plays set programme=? where station=? and pl_id=? and programme is null",
-            [(t, st, pid) for (st, pid), t in titles.items() if t])
+            [(t, st, pid) for (st, pid), t in titles.items() if t],
+        )
         n += 1
         if n % 2000 == 0:
             print(f"  compacted {n:,}", flush=True)
@@ -341,27 +382,48 @@ def build(keep_generic: bool = False) -> None:
     print("parsing cached playlist pages", flush=True)
     _compact(conn)
 
-    keys = ("station", "airdate", "pid", "programme", "position", "offset", "duration",
-            "gap_next", "artist", "title", "album", "release_year", "station_tags",
-            "artist_mbid", "isrc")
+    keys = (
+        "station",
+        "airdate",
+        "pid",
+        "programme",
+        "position",
+        "offset",
+        "duration",
+        "gap_next",
+        "artist",
+        "title",
+        "album",
+        "release_year",
+        "station_tags",
+        "artist_mbid",
+        "isrc",
+    )
     # Generic titles (overnight/automation blocks, "<STATION> 1/2/24") are
     # scheduler output, not a programmer's sequence. The title is kept either
     # way, so the filter is auditable and reversible with --keep-generic.
     # SQLite has no regexp_matches; expose Python's re.match/serch to the query.
-    conn.create_function("regexp_matches", 2,
-                         lambda val, pat: 1 if val and re.search(pat, val) else 0)
-    where = "" if keep_generic else """
+    conn.create_function(
+        "regexp_matches", 2, lambda val, pat: 1 if val and re.search(pat, val) else 0
+    )
+    where = (
+        ""
+        if keep_generic
+        else """
       where not (
         regexp_matches(lower(coalesce(programme,'')),
           '(overnight|automation|automated|continuous|music mix|non-stop|nonstop)')
         or regexp_matches(coalesce(programme,''), '\\d{1,2}/\\d{1,2}/\\d{2,4}')
         or lower(coalesce(programme,'')) like lower(station) || ' %')"""
-    dropped = conn.execute(f"select count(*) from plays {where.replace('where not', 'where')}"
-                           if where else "select 0").fetchone()[0]
+    )
+    dropped = conn.execute(
+        f"select count(*) from plays {where.replace('where not', 'where')}" if where else "select 0"
+    ).fetchone()[0]
     cursor = conn.execute(
         "select lower(station), airdate, cast(pl_id as varchar), programme, position, "
         "offset, null, gap_next, artist, title, album, null, null, null, null "
-        f"from plays {where} order by station, airdate, pl_id, position")
+        f"from plays {where} order by station, airdate, pl_id, position"
+    )
     out = config.SPINITRON_DIR / "plays.parquet"
     parts, buf, n = [], [], 0
     for row in cursor:
@@ -385,14 +447,22 @@ def build(keep_generic: bool = False) -> None:
     for x in parts:
         x.unlink()
     df = pl.read_parquet(out, columns=["station", "pid", "airdate"])
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} playlists, "
-          f"{df['station'].n_unique()} stations, {dropped:,} generic-titled airings "
-          f"{'kept' if keep_generic else 'dropped'}", flush=True)
-    print(df.group_by("station").agg(
-        pl.len().alias("plays"),
-        pl.col("airdate").min().alias("first"),
-        pl.col("airdate").max().alias("last"),
-    ).sort("station"), flush=True)
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} playlists, "
+        f"{df['station'].n_unique()} stations, {dropped:,} generic-titled airings "
+        f"{'kept' if keep_generic else 'dropped'}",
+        flush=True,
+    )
+    print(
+        df.group_by("station")
+        .agg(
+            pl.len().alias("plays"),
+            pl.col("airdate").min().alias("first"),
+            pl.col("airdate").max().alias("last"),
+        )
+        .sort("station"),
+        flush=True,
+    )
 
 
 def compact() -> None:
@@ -416,21 +486,39 @@ def main() -> None:
     ap.add_argument("--end", default=dt.date.today().isoformat())
     ap.add_argument("--stations", nargs="*", default=list(DEFAULT_STATIONS))
     ap.add_argument("--concurrency", type=int, default=CONCURRENCY)
-    ap.add_argument("--refresh", action="store_true",
-                    help="re-fetch cached calendar windows")
-    ap.add_argument("--skip-generic", action="store_true",
-                    help="do not even fetch scheduler/overnight-titled airings")
-    ap.add_argument("--keep-generic", action="store_true",
-                    help="keep scheduler/overnight-titled airings in the build")
-    ap.add_argument("--metal-only", action="store_true",
-                    help="keep only shows whose title names metal/punk/thrash etc.")
-    ap.add_argument("--all-stations", action="store_true",
-                    help="ignore --stations and use the whole directory")
+    ap.add_argument("--refresh", action="store_true", help="re-fetch cached calendar windows")
+    ap.add_argument(
+        "--skip-generic",
+        action="store_true",
+        help="do not even fetch scheduler/overnight-titled airings",
+    )
+    ap.add_argument(
+        "--keep-generic",
+        action="store_true",
+        help="keep scheduler/overnight-titled airings in the build",
+    )
+    ap.add_argument(
+        "--metal-only",
+        action="store_true",
+        help="keep only shows whose title names metal/punk/thrash etc.",
+    )
+    ap.add_argument(
+        "--all-stations", action="store_true", help="ignore --stations and use the whole directory"
+    )
     args = ap.parse_args()
     if args.step == "fetch":
-        asyncio.run(fetch(args.start, args.end, tuple(args.stations),
-                          args.concurrency, args.refresh,
-                          args.metal_only, args.all_stations, args.skip_generic))
+        asyncio.run(
+            fetch(
+                args.start,
+                args.end,
+                tuple(args.stations),
+                args.concurrency,
+                args.refresh,
+                args.metal_only,
+                args.all_stations,
+                args.skip_generic,
+            )
+        )
     elif args.step == "compact":
         compact()
     else:

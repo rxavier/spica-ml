@@ -32,8 +32,9 @@ OUT = config.CONTEXT
 def load():
     """The catalogue, keyed by id. Membership here is the only adjacency gate:
     ``tracks.parquet`` already contains exactly the tracks with lowlevel features."""
-    tk = pl.read_parquet(SRC / "tracks.parquet",
-                         columns=["id", "artist", "title", "year", "genres"])
+    tk = pl.read_parquet(
+        SRC / "tracks.parquet", columns=["id", "artist", "title", "year", "genres"]
+    )
     info = {}
     for r in tk.iter_rows(named=True):
         # a missing year is a metadata gap, not a reason to break the sequence

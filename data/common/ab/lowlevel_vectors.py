@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
-from pathlib import Path
 
 import polars as pl
 
@@ -94,8 +93,8 @@ def run(shard: int, shards: int) -> None:
         old.unlink()
     con = sqlite3.connect(config.AB_DIR / "lowlevel_cache.sqlite", timeout=60)
     cur = con.execute(
-        "select mbid, payload from lowlevel where payload != '' and rowid % ? = ?",
-        (shards, shard))
+        "select mbid, payload from lowlevel where payload != '' and rowid % ? = ?", (shards, shard)
+    )
     cols, sch = columns(), schema()
     batch, part, written = [], 0, 0
 
@@ -104,7 +103,8 @@ def run(shard: int, shards: int) -> None:
         if not batch:
             return
         pl.DataFrame(batch, schema_overrides=sch).select(cols).write_parquet(
-            parts / f"{part:05d}.parquet")
+            parts / f"{part:05d}.parquet"
+        )
         written += len(batch)
         part += 1
         batch = []
@@ -124,9 +124,7 @@ def merge() -> None:
     files = sorted(PARTS.glob("shard*/*.parquet"))
     if not files:
         raise SystemExit("no parts")
-    (pl.scan_parquet([str(f) for f in files])
-        .select(columns())
-        .sink_parquet(OUT))
+    (pl.scan_parquet([str(f) for f in files]).select(columns()).sink_parquet(OUT))
     n = pl.scan_parquet(OUT).select(pl.len()).collect().item()
     print(f"wrote {OUT}: {n:,} rows, {len(columns())} columns", flush=True)
     for name in columns()[1:]:

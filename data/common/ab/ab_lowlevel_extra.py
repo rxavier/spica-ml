@@ -39,8 +39,10 @@ def connect(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(path, timeout=60)
     c.execute("PRAGMA journal_mode=WAL")
-    c.execute("CREATE TABLE IF NOT EXISTS lowlevel "
-              "(mbid TEXT PRIMARY KEY, payload TEXT, fetched_at INTEGER)")
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS lowlevel "
+        "(mbid TEXT PRIMARY KEY, payload TEXT, fetched_at INTEGER)"
+    )
     c.commit()
     return c
 
@@ -50,15 +52,20 @@ async def fetch(ids, path, concurrency, retries=7):
     conn = connect(path)
     done = {r[0] for r in conn.execute("select mbid from lowlevel")}
     todo = [m for m in ids if m not in done]
-    print(f"wanted {len(ids):,}; cached {len(ids) - len(todo):,}; todo {len(todo):,}; "
-          f"concurrency {concurrency}", flush=True)
+    print(
+        f"wanted {len(ids):,}; cached {len(ids) - len(todo):,}; todo {len(todo):,}; "
+        f"concurrency {concurrency}",
+        flush=True,
+    )
     sem = asyncio.Semaphore(concurrency)
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
     ok = missing = 0
     failed: list[str] = []
 
-    async with httpx.AsyncClient(headers=UA, timeout=90, limits=limits,
-                                 follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers=UA, timeout=90, limits=limits, follow_redirects=True
+    ) as client:
+
         async def one(batch):
             nonlocal ok, missing
             async with sem:
@@ -67,7 +74,7 @@ async def fetch(ids, path, concurrency, retries=7):
                     try:
                         r = await client.get(API, params={"recording_ids": ";".join(batch)})
                         if r.status_code == 429 or r.status_code >= 500:
-                            await asyncio.sleep(min(30, 2 ** attempt))
+                            await asyncio.sleep(min(30, 2**attempt))
                             continue
                         r.raise_for_status()
                         data = r.json()
@@ -75,7 +82,7 @@ async def fetch(ids, path, concurrency, retries=7):
                     except (httpx.HTTPError, ValueError):
                         if attempt == retries - 1:
                             break
-                        await asyncio.sleep(min(30, 2 ** attempt))
+                        await asyncio.sleep(min(30, 2**attempt))
                 if data is None:
                     failed.extend(batch)
                     return
@@ -85,22 +92,27 @@ async def fetch(ids, path, concurrency, retries=7):
                         entry = data.get(mbid)
                         if entry:
                             off = min(entry)
-                            conn.execute("insert or replace into lowlevel values (?,?,?)",
-                                         (mbid, json.dumps(entry[off]), now))
+                            conn.execute(
+                                "insert or replace into lowlevel values (?,?,?)",
+                                (mbid, json.dumps(entry[off]), now),
+                            )
                             ok += 1
                         else:
-                            conn.execute("insert or replace into lowlevel values (?,?,?)",
-                                         (mbid, "", now))
+                            conn.execute(
+                                "insert or replace into lowlevel values (?,?,?)", (mbid, "", now)
+                            )
                             missing += 1
                 await asyncio.sleep(0.02)
 
-        tasks = [asyncio.create_task(one(todo[i:i + BATCH]))
-                 for i in range(0, len(todo), BATCH)]
+        tasks = [asyncio.create_task(one(todo[i : i + BATCH])) for i in range(0, len(todo), BATCH)]
         for i, t in enumerate(asyncio.as_completed(tasks), 1):
             await t
             if i % 200 == 0:
-                print(f"  batches {i:,}/{len(tasks):,} ok {ok:,} missing {missing:,} "
-                      f"failed {len(failed):,}", flush=True)
+                print(
+                    f"  batches {i:,}/{len(tasks):,} ok {ok:,} missing {missing:,} "
+                    f"failed {len(failed):,}",
+                    flush=True,
+                )
     conn.close()
     print(f"done: ok {ok:,} missing {missing:,} failed {len(failed):,}", flush=True)
     return failed
@@ -112,8 +124,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=32)
-    ap.add_argument("--retry-pause", type=int, default=120,
-                    help="seconds to wait before retrying failed MBIDs")
+    ap.add_argument(
+        "--retry-pause", type=int, default=120, help="seconds to wait before retrying failed MBIDs"
+    )
     ap.add_argument("--cache", default=str(config.AB_DIR / "lowlevel_cache.sqlite"))
     args = ap.parse_args()
 
@@ -129,18 +142,21 @@ def main() -> None:
     todo = uncached
     if args.limit and args.limit < len(uncached):
         todo = [uncached[i] for i in rng.permutation(len(uncached))[: args.limit]]
-    print(f"available {len(ids):,}; cached {len(ids) - len(uncached):,}; "
-          f"uncached {len(uncached):,}; fetching {len(todo):,}", flush=True)
+    print(
+        f"available {len(ids):,}; cached {len(ids) - len(uncached):,}; "
+        f"uncached {len(uncached):,}; fetching {len(todo):,}",
+        flush=True,
+    )
 
     sample = cache.parent / "ab_fetch_sample.txt"
     sample.write_text("\n".join(todo))
     failed = asyncio.run(fetch(todo, cache, args.concurrency))
     if failed:
-        print(f"\npausing {args.retry_pause}s, then retrying {len(failed):,} MBIDs "
-              f"slowly", flush=True)
+        print(
+            f"\npausing {args.retry_pause}s, then retrying {len(failed):,} MBIDs slowly", flush=True
+        )
         time.sleep(args.retry_pause)
-        still = asyncio.run(fetch(failed, cache, max(2, args.concurrency // 8),
-                                   retries=12))
+        still = asyncio.run(fetch(failed, cache, max(2, args.concurrency // 8), retries=12))
         if still:
             out = cache.parent / "ab_fetch_failed.txt"
             out.write_text("\n".join(still))

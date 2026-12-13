@@ -1,0 +1,8 @@
+# One ruff configuration for both projects: the pipeline (data/) and the trainer
+# (train/) share a line length and a rule set, and the two envs stay separate.
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]

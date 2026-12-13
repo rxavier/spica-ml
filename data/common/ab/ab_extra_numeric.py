@@ -65,8 +65,7 @@ def main() -> None:
         if not batch:
             return
         pl.DataFrame(
-            {"mbid": [m for m, _ in batch]}
-            | {c: [f.get(c) for _, f in batch] for c in cols},
+            {"mbid": [m for m, _ in batch]} | {c: [f.get(c) for _, f in batch] for c in cols},
             schema_overrides={c: pl.Float32 for c in cols},
         ).write_parquet(parts / f"{part:05d}.parquet")
         written += len(batch)
@@ -95,9 +94,10 @@ def main() -> None:
     if files:
         pl.scan_parquet(str(parts / "*.parquet")).sink_parquet(args.out)
     else:
-        pl.DataFrame({"mbid": []} | {c: [] for c in cols},
-                     schema_overrides={"mbid": pl.Utf8, **{c: pl.Float32 for c in cols}}
-                     ).write_parquet(args.out)
+        pl.DataFrame(
+            {"mbid": []} | {c: [] for c in cols},
+            schema_overrides={"mbid": pl.Utf8, **{c: pl.Float32 for c in cols}},
+        ).write_parquet(args.out)
     n = pl.scan_parquet(args.out).select(pl.len()).collect().item()
     print(f"wrote {args.out}: {n:,} rows, {len(cols)} columns", flush=True)
 

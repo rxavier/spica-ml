@@ -89,25 +89,30 @@ def _payload_date(body: str) -> str | None:
     return None
 
 
-async def fetch(start: str, end: str, concurrency: int = CONCURRENCY,
-                channels: dict[str, str] | None = None) -> None:
+async def fetch(
+    start: str, end: str, concurrency: int = CONCURRENCY, channels: dict[str, str] | None = None
+) -> None:
     channels = channels or CHANNELS
     conn = cadence_store.connect()
     done = {(r[0], r[1]) for r in conn.execute("select channel, airdate from days")}
     today = dt.date.today().isoformat()
-    todo = [(code, d.isoformat()) for code in channels for d in _dates(start, end)
-            if (code, d.isoformat()) not in done and d.isoformat() < today]
+    todo = [
+        (code, d.isoformat())
+        for code in channels
+        for d in _dates(start, end)
+        if (code, d.isoformat()) not in done and d.isoformat() < today
+    ]
     print(f"days to fetch: {len(todo):,} (cached: {len(done):,})", flush=True)
 
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-    async with httpx.AsyncClient(headers={"User-Agent": UA}, timeout=60,
-                                 limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": UA}, timeout=60, limits=limits, follow_redirects=True
+    ) as client:
         seen = [0]
 
         async def one(item):
             code, airdate = item
-            body = await _get(client, f"{API}/{channels[code]}/day"
-                                      f"?date={airdate}&format=json")
+            body = await _get(client, f"{API}/{channels[code]}/day?date={airdate}&format=json")
             if body is not None:
                 payload_date = _payload_date(body)
                 # Fallback to today, or a genuinely empty day: record it as empty
@@ -116,8 +121,10 @@ async def fetch(start: str, end: str, concurrency: int = CONCURRENCY,
                     body = '{"episodes": []}' if airdate < today else None
                 if body is not None:
                     with conn:
-                        conn.execute("insert or replace into days values (?,?,?,?)",
-                                     (code, airdate, int(time.time()), body))
+                        conn.execute(
+                            "insert or replace into days values (?,?,?,?)",
+                            (code, airdate, int(time.time()), body),
+                        )
             seen[0] += 1
             if seen[0] % 500 == 0:
                 print(f"  days {seen[0]:,}/{len(todo):,}", flush=True)
@@ -156,12 +163,16 @@ def _episode_rows(code: str, airdate: str, episode: dict) -> list[dict]:
         if offset is None:
             continue
         duration = song.get("duration")
-        duration = int(duration / 1000) if duration else (
-            finish - offset if finish else None)
-        parsed.append({
-            "offset": offset, "duration": duration,
-            "artist": artist, "title": title, "album": song.get("album") or None,
-        })
+        duration = int(duration / 1000) if duration else (finish - offset if finish else None)
+        parsed.append(
+            {
+                "offset": offset,
+                "duration": duration,
+                "artist": artist,
+                "title": title,
+                "album": song.get("album") or None,
+            }
+        )
     parsed.sort(key=lambda r: r["offset"])
     rows = []
     for i, r in enumerate(parsed):
@@ -169,13 +180,25 @@ def _episode_rows(code: str, airdate: str, episode: dict) -> list[dict]:
         gap = None
         if nxt is not None and r["duration"] is not None:
             gap = nxt["offset"] - (r["offset"] + r["duration"])
-        rows.append({
-            "station": code, "airdate": airdate, "pid": episode.get("episodeId") or "",
-            "programme": episode.get("programName") or None, "position": i,
-            "offset": r["offset"], "duration": r["duration"], "gap_next": gap,
-            "artist": r["artist"], "title": r["title"], "album": r["album"],
-            "release_year": None, "station_tags": [], "artist_mbid": None, "isrc": None,
-        })
+        rows.append(
+            {
+                "station": code,
+                "airdate": airdate,
+                "pid": episode.get("episodeId") or "",
+                "programme": episode.get("programName") or None,
+                "position": i,
+                "offset": r["offset"],
+                "duration": r["duration"],
+                "gap_next": gap,
+                "artist": r["artist"],
+                "title": r["title"],
+                "album": r["album"],
+                "release_year": None,
+                "station_tags": [],
+                "artist_mbid": None,
+                "isrc": None,
+            }
+        )
     return rows
 
 
@@ -186,11 +209,15 @@ def _write(rows: list[dict]) -> None:
     if not rows:
         print("no plays cached yet")
         return
-    df = pl.DataFrame(rows, infer_schema_length=None).sort(["station", "airdate", "pid",
-                                                            "position"])
+    df = pl.DataFrame(rows, infer_schema_length=None).sort(
+        ["station", "airdate", "pid", "position"]
+    )
     df.write_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} episodes "
-          f"and {df['airdate'].n_unique():,} days", flush=True)
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} episodes "
+        f"and {df['airdate'].n_unique():,} days",
+        flush=True,
+    )
 
 
 def build() -> None:
@@ -198,13 +225,31 @@ def build() -> None:
 
     conn = cadence_store.connect()
     if conn.execute("select count(*) from plays").fetchone()[0]:
-        keys = ("station", "airdate", "pid", "programme", "position", "offset", "duration",
-                "gap_next", "artist", "title", "album", "release_year", "station_tags",
-                "artist_mbid", "isrc")
-        rows = [dict(zip(keys, r)) for r in conn.execute(
-            "select channel, airdate, episode_id, programme, position, offset, duration, "
-            "gap_next, artist, title, album, release_year, null, null, null "
-            "from plays order by channel, airdate, episode_id, position")]
+        keys = (
+            "station",
+            "airdate",
+            "pid",
+            "programme",
+            "position",
+            "offset",
+            "duration",
+            "gap_next",
+            "artist",
+            "title",
+            "album",
+            "release_year",
+            "station_tags",
+            "artist_mbid",
+            "isrc",
+        )
+        rows = [
+            dict(zip(keys, r))
+            for r in conn.execute(
+                "select channel, airdate, episode_id, programme, position, offset, duration, "
+                "gap_next, artist, title, album, release_year, null, null, null "
+                "from plays order by channel, airdate, episode_id, position"
+            )
+        ]
         conn.close()
         _write(rows)
         return
@@ -235,12 +280,16 @@ def build() -> None:
         return
     out = config.CADENCE_DIR / "plays.parquet"
     pl.scan_parquet([str(p) for p in parts]).sort(
-        ["station", "airdate", "pid", "position"]).sink_parquet(out)
+        ["station", "airdate", "pid", "position"]
+    ).sink_parquet(out)
     for p in parts:
         p.unlink()
     df = pl.read_parquet(out)
-    print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} episodes "
-          f"and {df['airdate'].n_unique():,} days", flush=True)
+    print(
+        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} episodes "
+        f"and {df['airdate'].n_unique():,} days",
+        flush=True,
+    )
 
 
 def compact() -> None:
@@ -257,19 +306,31 @@ def compact() -> None:
             continue
         for item in doc.get("episodes") or []:
             for row in _episode_rows(code, airdate, item.get("episode") or {}):
-                buf.append((row["station"], row["airdate"], row["pid"], row["programme"],
-                            row["position"], row["offset"], row["duration"],
-                            row["gap_next"], row["artist"], row["title"], row["album"],
-                            row["release_year"]))
+                buf.append(
+                    (
+                        row["station"],
+                        row["airdate"],
+                        row["pid"],
+                        row["programme"],
+                        row["position"],
+                        row["offset"],
+                        row["duration"],
+                        row["gap_next"],
+                        row["artist"],
+                        row["title"],
+                        row["album"],
+                        row["release_year"],
+                    )
+                )
             if len(buf) >= 50_000:
                 with conn:
-                    conn.executemany("insert or replace into plays values "
-                                     "(?,?,?,?,?,?,?,?,?,?,?,?)", buf)
+                    conn.executemany(
+                        "insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?,?)", buf
+                    )
                 buf = []
     if buf:
         with conn:
-            conn.executemany("insert or replace into plays values "
-                             "(?,?,?,?,?,?,?,?,?,?,?,?)", buf)
+            conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?,?)", buf)
     print("clearing bodies", flush=True)
     with conn:
         conn.execute("update days set body=''")
@@ -289,8 +350,9 @@ def main() -> None:
     ap.add_argument("--stations", default="", help="comma-separated codes, default all")
     args = ap.parse_args()
     if args.step == "fetch":
-        channels = ({c: CHANNELS[c] for c in args.stations.split(",") if c}
-                    if args.stations else None)
+        channels = (
+            {c: CHANNELS[c] for c in args.stations.split(",") if c} if args.stations else None
+        )
         asyncio.run(fetch(args.start, args.end, args.concurrency, channels))
     elif args.step == "compact":
         compact()

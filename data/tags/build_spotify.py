@@ -21,8 +21,17 @@ import duckdb
 import numpy as np
 import polars as pl
 
-TARGETS = ["valence", "energy", "danceability", "instrumentalness", "acousticness",
-           "speechiness", "liveness", "tempo", "loudness"]
+TARGETS = [
+    "valence",
+    "energy",
+    "danceability",
+    "instrumentalness",
+    "acousticness",
+    "speechiness",
+    "liveness",
+    "tempo",
+    "loudness",
+]
 
 
 def main() -> None:
@@ -30,8 +39,9 @@ def main() -> None:
     ap.add_argument("--embeat", required=True, help="directory with the parquet shards")
     ap.add_argument("--matched", required=True, help="mbid,isrc parquet")
     ap.add_argument("--ab", default=str(Path.home() / "spica-cache" / "ab"))
-    ap.add_argument("--ab-extra", default=None,
-                    help="second lowlevel parquet (newly fetched MBIDs)")
+    ap.add_argument(
+        "--ab-extra", default=None, help="second lowlevel parquet (newly fetched MBIDs)"
+    )
     ap.add_argument("--meta", required=True)
     ap.add_argument("--tracks", required=True)
     ap.add_argument("--out", required=True)
@@ -53,7 +63,8 @@ def main() -> None:
         FROM read_parquet('{args.embeat}/*.parquet')
         WHERE isrc IS NOT NULL AND length(isrc) >= 12
     """)
-    con.execute("""
+    con.execute(
+        """
         CREATE TABLE t AS
         SELECT m.mbid, upper(regexp_replace(r.isrc, '[^A-Za-z0-9]', '', 'g')) AS isrc,
                r.valence, r.energy, r.danceability, r.instrumentalness, r.acousticness,
@@ -62,7 +73,9 @@ def main() -> None:
         JOIN rows r ON upper(regexp_replace(r.isrc, '[^A-Za-z0-9]', '', 'g'))
                    = upper(regexp_replace(m.isrc, '[^A-Za-z0-9]', '', 'g'))
         WHERE r.rn = 1
-    """, [args.matched])
+    """,
+        [args.matched],
+    )
     con.execute("""
         COPY (
             SELECT * EXCLUDE (isrc) FROM t
@@ -78,18 +91,31 @@ def main() -> None:
     print(f"with all targets finite: {t.height:,}", flush=True)
 
     mbids = t["mbid"].to_list()
-    tr = (pl.scan_parquet(args.tracks).select(["mbid", "artist"]).collect()
-          .filter(pl.col("mbid").is_in(mbids)).unique(subset=["mbid"], keep="first"))
+    tr = (
+        pl.scan_parquet(args.tracks)
+        .select(["mbid", "artist"])
+        .collect()
+        .filter(pl.col("mbid").is_in(mbids))
+        .unique(subset=["mbid"], keep="first")
+    )
     art = dict(zip(tr["mbid"].to_list(), tr["artist"].to_list()))
     artist = np.array([art.get(m, m) for m in mbids])
 
-    parts = [(pl.scan_parquet(f"{args.ab}/lowlevel_numeric.parquet")
-              .filter(pl.col("mbid").is_in(mbids))
-              .select(["mbid"] + cols).collect())]
+    parts = [
+        (
+            pl.scan_parquet(f"{args.ab}/lowlevel_numeric.parquet")
+            .filter(pl.col("mbid").is_in(mbids))
+            .select(["mbid"] + cols)
+            .collect()
+        )
+    ]
     if args.ab_extra:
-        parts.append(pl.scan_parquet(args.ab_extra)
-                     .filter(pl.col("mbid").is_in(mbids))
-                     .select(["mbid"] + cols).collect())
+        parts.append(
+            pl.scan_parquet(args.ab_extra)
+            .filter(pl.col("mbid").is_in(mbids))
+            .select(["mbid"] + cols)
+            .collect()
+        )
     ll = pl.concat(parts).unique(subset=["mbid"], keep="first")
     idx = {m: i for i, m in enumerate(ll["mbid"].to_list())}
     keep = [i for i, m in enumerate(mbids) if m in idx]
@@ -101,8 +127,9 @@ def main() -> None:
     X = np.nan_to_num(X, nan=0.0, posinf=10.0, neginf=-10.0)
     print(f"wrote X {X.shape} Y {Y.shape}", flush=True)
 
-    np.savez_compressed(args.out, X=X, Y=Y, artist=artist, mbid=np.array(mbids),
-                        targets=np.array(TARGETS))
+    np.savez_compressed(
+        args.out, X=X, Y=Y, artist=artist, mbid=np.array(mbids), targets=np.array(TARGETS)
+    )
     print("->", args.out)
 
 

@@ -113,16 +113,22 @@ class SplitData(Dataset):
             "ctx_pool": torch.from_numpy(np.array(self.ctx_pool[i], dtype=np.int64)),
             "ctx_len": torch.tensor(n, dtype=torch.long),
             "pos_artist": torch.tensor(pos_artist, dtype=torch.long),
-            "pos_year": year_features(np.array([self.pos_year[i]]),
-                                      self.year_mean, self.year_std)[0],
+            "pos_year": year_features(np.array([self.pos_year[i]]), self.year_mean, self.year_std)[
+                0
+            ],
             "pos_genre": torch.from_numpy(unpack_genre(np.array(self.pos_genre[i]))),
             "pos_lowlevel": self.lowlevel_of(np.array([self.pos_pool[i]]))[0],
             "pos_pool": torch.tensor(int(self.pos_pool[i]), dtype=torch.long),
             "anchor": torch.tensor(int(self.ctx_pool[i, max(n - 1, 0)]), dtype=torch.long),
             "source": torch.tensor(int(self.source[i]), dtype=torch.long),
-            **({"ctx_vectors": torch.from_numpy(np.array(self.ctx_vectors[i])),
-                "pos_vectors": torch.from_numpy(np.array([self.pos_vectors[i]]))[0]}
-               if self.ctx_vectors is not None else {}),
+            **(
+                {
+                    "ctx_vectors": torch.from_numpy(np.array(self.ctx_vectors[i])),
+                    "pos_vectors": torch.from_numpy(np.array([self.pos_vectors[i]]))[0],
+                }
+                if self.ctx_vectors is not None
+                else {}
+            ),
         }
 
 
@@ -153,12 +159,17 @@ class PoolData:
             "artist": torch.from_numpy(np.array(self.artist[idx], dtype=np.int64)),
             "year": torch.from_numpy(year),
             "genre": torch.from_numpy(unpack_genre(np.array(self.genre[idx]))),
-            "lowlevel": torch.from_numpy(np.clip(
-                (np.asarray(self.lowlevel[np.maximum(idx, 0)], dtype=np.float32)
-                 - self.ll_mean) / self.ll_std, -10.0, 10.0
-            )),
+            "lowlevel": torch.from_numpy(
+                np.clip(
+                    (np.asarray(self.lowlevel[np.maximum(idx, 0)], dtype=np.float32) - self.ll_mean)
+                    / self.ll_std,
+                    -10.0,
+                    10.0,
+                )
+            ),
         }
         if self.vectors is not None:
             out["vectors"] = torch.from_numpy(
-                np.asarray(self.vectors[np.maximum(idx, 0)], dtype=np.float32))
+                np.asarray(self.vectors[np.maximum(idx, 0)], dtype=np.float32)
+            )
         return out

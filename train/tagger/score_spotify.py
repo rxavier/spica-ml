@@ -33,7 +33,7 @@ def main() -> None:
     mean = np.asarray(meta["lowlevel_mean"], dtype=np.float32)
     std = np.asarray(meta["lowlevel_std"], dtype=np.float32)
 
-    rows = [l.split("\t") for l in Path(args.tracks).read_text().splitlines()[1:]]
+    rows = [line.split("\t") for line in Path(args.tracks).read_text().splitlines()[1:]]
     mbids = sorted({r[3] for r in rows if len(r) > 3 and r[3]})
     ll = fetch(mbids, Path(args.cache))
 
@@ -60,7 +60,7 @@ def main() -> None:
     X = np.clip((X - mean) / std, -10.0, 10.0)
     X = np.nan_to_num(X, nan=0.0, posinf=10.0, neginf=-10.0)
     P = predict(model, X, "cpu") * ys + ym
-    print(f"scored {len(X):,} of {len(rows):,} tracks ({len(X)/len(rows):.1%})", flush=True)
+    print(f"scored {len(X):,} of {len(rows):,} tracks ({len(X) / len(rows):.1%})", flush=True)
 
     with open(args.out, "w", newline="") as f:
         w = csv.writer(f, delimiter="\t")
@@ -73,8 +73,18 @@ def main() -> None:
     for j, t in enumerate(targets):
         print(f"{t:16s} {P[:, j].mean():7.3f} {np.median(P[:, j]):7.3f}")
 
-    names = ["Maserati", "Interpol", "Morrissey", "Arcade Fire", "Bajofondo",
-             "Metronomy", "alt-J", "De Lux", "Smashing Pumpkins", "Iron Maiden"]
+    names = [
+        "Maserati",
+        "Interpol",
+        "Morrissey",
+        "Arcade Fire",
+        "Bajofondo",
+        "Metronomy",
+        "alt-J",
+        "De Lux",
+        "Smashing Pumpkins",
+        "Iron Maiden",
+    ]
     print("\nknown tracks:")
     print(f"{'artist':20s} {'title':24s} " + " ".join(f"{t[:5]:>5s}" for t in targets))
     for r, p in zip(out_rows, P):

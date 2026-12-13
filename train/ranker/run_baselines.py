@@ -22,10 +22,12 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
         rows = rows[:limit]
     rng = np.random.default_rng(seed)
 
-    train_pos = np.asarray(np.load(config.PREP / "splits" / "train" / "pos_pool.i32.npy",
-                                   mmap_mode="r"))
-    plays = np.log1p(np.bincount(train_pos[train_pos >= 0],
-                                 minlength=int(data.meta["pool"]["rows"])))
+    train_pos = np.asarray(
+        np.load(config.PREP / "splits" / "train" / "pos_pool.i32.npy", mmap_mode="r")
+    )
+    plays = np.log1p(
+        np.bincount(train_pos[train_pos >= 0], minlength=int(data.meta["pool"]["rows"]))
+    )
 
     by_source = evaluate._by_source(data, rows)
     loader = DataLoader(torch.utils.data.Subset(data, rows), batch_size=128, shuffle=False)
@@ -33,21 +35,22 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
     seen = 0
     for batch in loader:
         n = batch["pos_artist"].shape[0]
-        batch_rows = rows[seen: seen + n]
+        batch_rows = rows[seen : seen + n]
         seen += n
         if method == "random":
             out.append(rng.random((n, keys + 1)))
             continue
         src = np.asarray(data.source)[batch_rows]
-        picks = np.stack([
-            rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
-            for s in src
-        ])
+        picks = np.stack(
+            [
+                rng.choice(by_source[int(s)], size=keys, replace=len(by_source[int(s)]) < keys)
+                for s in src
+            ]
+        )
         cand_ids = np.asarray(data.pos_pool)[picks]
         true_ids = np.asarray(data.pos_pool)[batch_rows]
         if method == "popularity":
-            s = np.column_stack([plays[np.maximum(true_ids, 0)],
-                                 plays[np.maximum(cand_ids, 0)]])
+            s = np.column_stack([plays[np.maximum(true_ids, 0)], plays[np.maximum(cand_ids, 0)]])
         else:
             ll = np.asarray(data.lowlevel, dtype=np.float32)
             ll = np.clip((ll - data.ll_mean) / data.ll_std, -10.0, 10.0)
@@ -56,11 +59,17 @@ def scores_for(data: SplitData, method: str, keys: int, seed: int, limit: int):
             m = (np.arange(config.N_CTX)[None, :] < clen[:, None]).astype(np.float32)
             ctx_ll = ll[np.maximum(ctx, 0)]
             mean = (ctx_ll * m[..., None]).sum(1) / np.clip(m.sum(1, keepdims=True), 1, None)
-            unit = lambda x: x / np.clip(np.linalg.norm(x, axis=-1, keepdims=True), 1e-9, None)
-            s = np.column_stack([
-                (unit(ll[np.maximum(true_ids, 0)]) * unit(mean)).sum(-1),
-                (unit(ll[np.maximum(cand_ids, 0)]) * unit(mean)[:, None, :]).sum(-1),
-            ])
+
+            def unit(x):
+                norm = np.linalg.norm(x, axis=-1, keepdims=True)
+                return x / np.clip(norm, 1e-9, None)
+
+            s = np.column_stack(
+                [
+                    (unit(ll[np.maximum(true_ids, 0)]) * unit(mean)).sum(-1),
+                    (unit(ll[np.maximum(cand_ids, 0)]) * unit(mean)[:, None, :]).sum(-1),
+                ]
+            )
         own = cand_ids == true_ids[:, None]
         s[:, 1:] = np.where(own, -np.inf, s[:, 1:])
         out.append(s)
@@ -85,8 +94,11 @@ def main() -> None:
             result["candidates"] = args.keys + 1
             results.append(result)
             o = result["overall"]
-            print(f"{method:11s} {split:5s} r@1 {o['r@1']:.4f} "
-                  f"ndcg@10 {o['ndcg@10']:.4f} (chance {1 / (args.keys + 1):.4f})", flush=True)
+            print(
+                f"{method:11s} {split:5s} r@1 {o['r@1']:.4f} "
+                f"ndcg@10 {o['ndcg@10']:.4f} (chance {1 / (args.keys + 1):.4f})",
+                flush=True,
+            )
 
     out = config.run_dir("baselines")
     (out / "results.json").write_text(json.dumps(results, indent=1))

@@ -35,9 +35,15 @@ VEC = config.VECTORS
 # and train projects must not import each other, so change BOTH together.
 VECTOR_NAMES = tuple(
     f"{group}_{i:02d}"
-    for group, n in (("mfcc", 13), ("gfcc", 13), ("barkbands", 27),
-                     ("erbbands", 40), ("melbands", 40))
-    for i in range(n))
+    for group, n in (
+        ("mfcc", 13),
+        ("gfcc", 13),
+        ("barkbands", 27),
+        ("erbbands", 40),
+        ("melbands", 40),
+    )
+    for i in range(n)
+)
 
 
 def split_for(source, seq):
@@ -53,15 +59,14 @@ def attach_lowlevel(tk3: pl.DataFrame, path) -> int:
     """Join the 527 numeric lowlevel descriptors, prefixed ll_."""
     names = [n for n in pl.scan_parquet(LL).collect_schema().names() if n != "mbid"]
     if len(names) != config.LOWLEVEL_DIM:
-        raise SystemExit(f"{LL} has {len(names)} lowlevel columns, config expects "
-                         f"{config.LOWLEVEL_DIM}")
+        raise SystemExit(
+            f"{LL} has {len(names)} lowlevel columns, config expects {config.LOWLEVEL_DIM}"
+        )
     renamed = {n: f"ll_{n}" for n in names}
-    (tk3.lazy()
-        .join(pl.scan_parquet(LL).rename(renamed), on="mbid", how="left")
-        .sink_parquet(path))
-    missing = pl.scan_parquet(path).select(
-        pl.col(f"ll_{names[0]}").is_null().sum()
-    ).collect().item()
+    (tk3.lazy().join(pl.scan_parquet(LL).rename(renamed), on="mbid", how="left").sink_parquet(path))
+    missing = (
+        pl.scan_parquet(path).select(pl.col(f"ll_{names[0]}").is_null().sum()).collect().item()
+    )
     return int(missing)
 
 
@@ -72,12 +77,12 @@ def attach_vectors(src, path) -> int:
     it, which is what it was trained to expect for a recording AB never saw.
     Reads ``src`` because the lowlevel join has already written the catalogue.
     """
-    (pl.scan_parquet(src)
-        .join(pl.scan_parquet(VEC).select(["mbid", *VECTOR_NAMES]), on="mbid",
-              how="left")
-        .sink_parquet(path))
-    missing = pl.scan_parquet(path).select(
-        pl.col(VECTOR_NAMES[0]).is_null().sum()).collect().item()
+    (
+        pl.scan_parquet(src)
+        .join(pl.scan_parquet(VEC).select(["mbid", *VECTOR_NAMES]), on="mbid", how="left")
+        .sink_parquet(path)
+    )
+    missing = pl.scan_parquet(path).select(pl.col(VECTOR_NAMES[0]).is_null().sum()).collect().item()
     return int(missing)
 
 
@@ -90,10 +95,14 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_features'}'")
     con.execute("SET preserve_insertion_order=false")
 
-    con.execute(f"CREATE TEMP TABLE tr AS SELECT source, sequence_id, position, "
-                f"prev_id, next_id FROM read_parquet('{SRC / 'transitions.parquet'}')")
-    con.execute(f"CREATE TEMP TABLE tk AS SELECT id, source, artist, title, album, year, "
-                f"mbid, genres FROM read_parquet('{SRC / 'tracks.parquet'}')")
+    con.execute(
+        f"CREATE TEMP TABLE tr AS SELECT source, sequence_id, position, "
+        f"prev_id, next_id FROM read_parquet('{SRC / 'transitions.parquet'}')"
+    )
+    con.execute(
+        f"CREATE TEMP TABLE tk AS SELECT id, source, artist, title, album, year, "
+        f"mbid, genres FROM read_parquet('{SRC / 'tracks.parquet'}')"
+    )
     con.execute(f"CREATE TEMP TABLE ll AS SELECT DISTINCT mbid FROM read_parquet('{LL}')")
 
     # 1. one row per position in a sequence: prev_id of the first row, then every
@@ -146,8 +155,7 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     # 5. the split belongs to the sequence, not the run
     seqs = con.execute("SELECT DISTINCT source, sequence_id FROM tr").fetchall()
     con.execute("CREATE TEMP TABLE split (source VARCHAR, sequence_id VARCHAR, split VARCHAR)")
-    con.executemany("INSERT INTO split VALUES (?,?,?)",
-                    [(s, q, split_for(s, q)) for s, q in seqs])
+    con.executemany("INSERT INTO split VALUES (?,?,?)", [(s, q, split_for(s, q)) for s, q in seqs])
 
     con.execute("""
     CREATE TEMP TABLE tr_final AS
@@ -199,13 +207,13 @@ def run(memory_limit: str = "1GB", threads: int = 2):
 
     OUT.mkdir(parents=True, exist_ok=True)
     con.execute(f"""COPY (SELECT * FROM tr_out ORDER BY source, sequence_id, position)
-                    TO '{OUT / 'transitions.parquet'}' (FORMAT PARQUET)""")
+                    TO '{OUT / "transitions.parquet"}' (FORMAT PARQUET)""")
 
     tk3 = pl.from_arrow(con.sql("SELECT * FROM rec").to_arrow_table())
     plays_n = con.execute("SELECT count(*) FROM plays").fetchone()[0]
     tr_n, _, _ = con.execute(
-        "SELECT count(*), count(DISTINCT source), count(DISTINCT sequence_id) "
-        "FROM tr_out").fetchone()
+        "SELECT count(*), count(DISTINCT source), count(DISTINCT sequence_id) FROM tr_out"
+    ).fetchone()
     con.close()
 
     tmp = OUT / "tracks.lowlevel.tmp.parquet"
@@ -213,9 +221,12 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     missing_vec = attach_vectors(tmp, OUT / "tracks.parquet")
     tmp.unlink()
     print(f"collapsed {plays_n:,} plays into {tk3.height:,} recordings", flush=True)
-    print(f"tracks {tk3.height:,} rows, "
-          f"{len(tk3.columns) + config.LOWLEVEL_DIM + len(VECTOR_NAMES)} columns, "
-          f"lowlevel missing {missing:,}, vectors missing {missing_vec:,}", flush=True)
+    print(
+        f"tracks {tk3.height:,} rows, "
+        f"{len(tk3.columns) + config.LOWLEVEL_DIM + len(VECTOR_NAMES)} columns, "
+        f"lowlevel missing {missing:,}, vectors missing {missing_vec:,}",
+        flush=True,
+    )
     print("transitions", tr_n, flush=True)
     print(tk3.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
 
