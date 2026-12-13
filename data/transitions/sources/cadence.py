@@ -41,6 +41,20 @@ CHANNELS = {
     # jazz/blues services that log years of history, not just the current week
     "wrti": "de0b00b0-4f64-4461-a573-86fd4aa6dcc1",  # Temple, Philadelphia; 2016-
     "wemu": "9ba24df4-fff9-4ee9-9d56-0bcf589f68ee",  # Eastern Michigan; 2015-
+    # found by scanning station homepages for embedded widgets; every one of
+    # these answers with songs for 2015 and 2018 (docs/source-candidates)
+    "wshu": "37a7fa28-9659-43db-8fe1-eae9b5131cbd",  # Fairfield, CT
+    "wcrb": "3adfc9d0-293b-4f41-80b5-a6e9a1c71385",  # classical, Boston
+    "wmht": "451a5db3-f041-4c95-a3d9-61a578554a18",  # Schenectady
+    "krcb": "5378fb4d-b5da-4d80-8b23-6ceb80893a47",  # Sonoma County
+    "wqcs": "5cddac75-ef01-4b3d-815a-2d8fc4c884f6",  # Fort Pierce, FL
+    "wwfm": "7166b306-5099-4edc-b32d-a802fce6df6a",  # classical, New Jersey
+    "wwfm2": "a55c7c43-47e2-4dc7-9c90-d29c5f412afa",  # its second channel
+    "ksut": "998e6eb0-9477-43be-8fdf-23747c24c676",  # Ignacio, CO
+    "wosu": "af9cfef1-5665-436c-bec6-8c51aae723fa",  # Columbus
+    "weaa": "e23d5845-31ae-4e8e-a8c6-c3ab0c8a5023",  # Baltimore, jazz
+    "kpr": "095f889c-aa70-42a1-b6f8-75a8ae7c6f4f",  # Kansas Public Radio
+    "wdet": "c0d9f888-2620-47e3-a460-e71f66d96e4c",  # Detroit
 }
 # No station needs its fields swapped: WEMU's own shows and PubJazz log normally,
 # and the only inverted feed here is the Jazz 24 relay, which is skipped below
