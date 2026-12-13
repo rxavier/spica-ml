@@ -81,10 +81,25 @@ GAP = {
     # to admit long avant/ambient tracks but cut DJ talk between them.
     "wfmu": (0, 900),
 }
-# Sources that have been measured and dropped. They are not in PLAYS, so nothing
-# rebuilds them, but they are still excluded from the "kept" rows: leaving them
-# out of GAP alone would keep whatever the previous build wrote.
-DROPPED = ("srp2",)
+# Sources that have been measured and rejected. They are excluded from the plays
+# as they are read (so nothing new is built) and from the "kept" rows (so
+# whatever an earlier build wrote is purged). Taking a station out of GAP alone
+# would keep its old rows.
+EXCLUDED = (
+    "srp2",  # Sveriges Radio P2: 0.29/100, Swedish titles do not resolve
+    "wshu",  # 0.16/100
+    "wqcs",  # 0.04/100
+    "wwfm2",  # classical: performer+instrument strings do not resolve
+    "wosu",  # classical
+    "wcrb",  # classical
+    "wmht",  # classical
+    "kpbs",  # 0.00/100 (classical service)
+    "wuft",  # 0.01/100
+    "wysu",  # 0.00/100
+    "wysu2",  # 0.39/100
+    "wrti2",  # 0.00/100 (WRTI's classical channel)
+    "kbia",  # 0.00/100
+)
 PLAYS = [
     config.BBC_DIR / "plays.parquet",
     config.WXYC_DIR / "plays.parquet",
@@ -153,9 +168,11 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     if unknown:
         print(f"warning: no gap window for {', '.join(unknown)}; using the default", flush=True)
 
+    excluded = ", ".join(repr(x) for x in EXCLUDED)
     cur = con.execute(f"""
       SELECT {", ".join(COLS)} FROM read_parquet(
         [{", ".join(repr(p) for p in available)}], union_by_name=true)
+      WHERE station NOT IN ({excluded})
       ORDER BY station, airdate, pid, position""")
 
     # Only the distinct ids are held in memory: the rows themselves go out to
@@ -264,7 +281,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     print(f"radio: {seq_count:,} sequences, {len(seen_ids):,} distinct tracks", flush=True)
 
     # keep the sources that are not rebuilt from plays (kexp/deezer)
-    gap_list = ", ".join(repr(s) for s in (*GAP, *DROPPED))
+    gap_list = ", ".join(repr(s) for s in (*GAP, *EXCLUDED))
     con = connect(memory_limit, threads)
     kept_tracks = OUT / "kept-tracks.parquet"
     kept_trans = OUT / "kept-trans.parquet"

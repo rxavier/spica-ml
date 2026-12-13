@@ -55,6 +55,14 @@ CHANNELS = {
     "weaa": "e23d5845-31ae-4e8e-a8c6-c3ab0c8a5023",  # Baltimore, jazz
     "kpr": "095f889c-aa70-42a1-b6f8-75a8ae7c6f4f",  # Kansas Public Radio
     "wdet": "c0d9f888-2620-47e3-a460-e71f66d96e4c",  # Detroit
+    # second sweep (jazz/classical/college/eclectic/folk/blues tags)
+    "thenorth": "830c486c-cf94-480d-891f-83dc080be8da",  # The North 103.3, Duluth
+    "kpbs": "827b89fe-59ec-4651-bf04-c8a1b9a46472",  # San Diego
+    "wuft": "88498255-ca17-4820-959e-4af401694876",  # Gainesville
+    "wysu": "42d00bbb-88e3-4651-9000-fd7b339126ed",  # Youngstown
+    "wysu2": "0fdb8884-c0ea-45f3-ba6e-1167a7e722d1",  # its second channel
+    "wrti2": "9064fc5b-5e49-461c-ba7a-046a3c4feb39",  # WRTI classical
+    "kbia": "e1347a96-1308-4b70-be87-eaa86b0a5e16",  # Missouri
 }
 # No station needs its fields swapped: WEMU's own shows and PubJazz log normally,
 # and the only inverted feed here is the Jazz 24 relay, which is skipped below
@@ -274,16 +282,41 @@ def build() -> None:
             "artist_mbid",
             "isrc",
         )
-        rows = [
-            dict(zip(keys, r))
-            for r in conn.execute(
-                "select channel, airdate, episode_id, programme, position, offset, duration, "
-                "gap_next, artist, title, album, release_year, null, null, null "
-                "from plays order by channel, airdate, episode_id, position"
-            )
-        ]
+        # Stream the compacted rows out in parts: at eighteen stations this is
+        # 5.7M plays, and materialising them as dicts costs more memory than the
+        # box has.
+        cur = conn.execute(
+            "select channel, airdate, episode_id, programme, position, offset, duration, "
+            "gap_next, artist, title, album, release_year, null, null, null "
+            "from plays order by channel, airdate, episode_id, position"
+        )
+        parts, n = [], 0
+        while True:
+            batch = cur.fetchmany(100_000)
+            if not batch:
+                break
+            part = config.CADENCE_DIR / f"part-{n:04d}.parquet"
+            pl.DataFrame(
+                [dict(zip(keys, r)) for r in batch], infer_schema_length=None
+            ).write_parquet(part)
+            parts.append(part)
+            n += 1
         conn.close()
-        _write(rows)
+        if not parts:
+            print("no plays cached yet")
+            return
+        out = config.CADENCE_DIR / "plays.parquet"
+        pl.scan_parquet([str(p) for p in parts]).sort(
+            ["station", "airdate", "pid", "position"]
+        ).sink_parquet(out)
+        for p in parts:
+            p.unlink()
+        df = pl.read_parquet(out)
+        print(
+            f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} episodes "
+            f"and {df['airdate'].n_unique():,} days",
+            flush=True,
+        )
         return
 
     parts, buf, n = [], [], 0
