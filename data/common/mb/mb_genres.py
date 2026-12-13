@@ -7,6 +7,7 @@ import subprocess
 import duckdb
 
 from data.common import config
+from data.common.mb import dump
 
 ARCHIVE = config.DUMP_DIR / "mb/mbdump.tar.bz2"
 DERIVED = config.DUMP_DIR / "mb/mbdump-derived.tar.bz2"
@@ -36,21 +37,25 @@ SCHEMAS = {
 
 def extract():
     DUMP.mkdir(parents=True, exist_ok=True)
-    core = [t for t in ("genre", "artist", "artist_alias") if not (DUMP / t).exists()]
-    derived = [t for t in ("tag", "recording_tag", "artist_tag") if not (DUMP / t).exists()]
-    if not (DUMP / "recording").exists():
+    core = [t for t in ("genre", "artist", "artist_alias") if dump.stale(DUMP / t, ARCHIVE)]
+    derived = [t for t in ("tag", "recording_tag", "artist_tag") if dump.stale(DUMP / t, DERIVED)]
+    if dump.stale(DUMP / "recording", ARCHIVE):
         core.append("recording")
     if core:
         subprocess.run(
             ["tar", "-xjf", str(ARCHIVE), "-C", str(DUMP.parent)] + [f"mbdump/{t}" for t in core],
             check=True,
         )
+        for t in core:
+            dump.mark(DUMP / t, ARCHIVE)
     if derived:
         subprocess.run(
             ["tar", "-xjf", str(DERIVED), "-C", str(DUMP.parent)]
             + [f"mbdump/{t}" for t in derived],
             check=True,
         )
+        for t in derived:
+            dump.mark(DUMP / t, DERIVED)
 
 
 def cut():
@@ -58,13 +63,15 @@ def cut():
     for t, fs in FIELDS.items():
         src = DUMP / t
         dst = SIMPLE / f"{t}.tsv"
-        if dst.exists() and dst.stat().st_size > 0:
+        archive = DERIVED if t in ("tag", "recording_tag", "artist_tag") else ARCHIVE
+        if not dump.stale(dst, archive):
             continue
         print("cut", t, flush=True)
         with dst.open("wb") as fh:
             subprocess.run(
                 ["cut", "-f" + ",".join(str(x) for x in fs), str(src)], stdout=fh, check=True
             )
+        dump.mark(dst, archive)
 
 
 def build():

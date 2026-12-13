@@ -7,6 +7,7 @@ import subprocess
 import duckdb
 
 from data.common import config
+from data.common.mb import dump
 
 ARCHIVE = config.DUMP_DIR / "mb/mbdump.tar.bz2"
 DUMP = config.DUMP_DIR / "mb/mbdump"
@@ -54,12 +55,14 @@ SCHEMAS = {
 
 def extract():
     DUMP.mkdir(parents=True, exist_ok=True)
-    need = [t for t in FIELDS if not (DUMP / t).exists()]
+    need = [t for t in FIELDS if dump.stale(DUMP / t, ARCHIVE)]
     if need:
         subprocess.run(
             ["tar", "-xjf", str(ARCHIVE), "-C", str(DUMP.parent)] + [f"mbdump/{t}" for t in need],
             check=True,
         )
+        for t in need:
+            dump.mark(DUMP / t, ARCHIVE)
 
 
 def cut():
@@ -67,12 +70,13 @@ def cut():
     for t, fs in FIELDS.items():
         src = DUMP / t
         dst = SIMPLE / f"{t}_years.tsv"
-        if dst.exists() and dst.stat().st_size > 0:
+        if not dump.stale(dst, ARCHIVE):
             continue
         with dst.open("wb") as fh:
             subprocess.run(
                 ["cut", "-f" + ",".join(str(x) for x in fs), str(src)], stdout=fh, check=True
             )
+        dump.mark(dst, ARCHIVE)
 
 
 def run():

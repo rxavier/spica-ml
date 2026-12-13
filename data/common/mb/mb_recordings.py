@@ -7,6 +7,7 @@ import subprocess
 import duckdb
 
 from data.common import config
+from data.common.mb import dump
 
 ARCHIVE = config.DUMP_DIR / "mb/mbdump.tar.bz2"
 DUMP = config.DUMP_DIR / "mb/mbdump"
@@ -17,11 +18,13 @@ OUT = config.MB_DIR / "recordings.parquet"
 def extract():
     DUMP.mkdir(parents=True, exist_ok=True)
     for f in ("recording", "artist_credit"):
-        if not (DUMP / f).exists():
+        target = DUMP / f
+        if dump.stale(target, ARCHIVE):
             print("extracting", f, flush=True)
             subprocess.run(
                 ["tar", "-xjf", str(ARCHIVE), "-C", str(DUMP.parent), f"mbdump/{f}"], check=True
             )
+            dump.mark(target, ARCHIVE)
 
 
 def cut():
@@ -30,13 +33,14 @@ def cut():
     for t, fs in fields.items():
         src = DUMP / t
         dst = SIMPLE / f"{t}.tsv"
-        if dst.exists() and dst.stat().st_size > 0:
+        if not dump.stale(dst, ARCHIVE):
             continue
         print("cut", t, flush=True)
         with dst.open("wb") as fh:
             subprocess.run(
                 ["cut", "-f" + ",".join(str(x) for x in fs), str(src)], stdout=fh, check=True
             )
+        dump.mark(dst, ARCHIVE)
 
 
 def build():

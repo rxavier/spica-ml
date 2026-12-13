@@ -17,10 +17,11 @@ import duckdb
 import polars as pl
 
 from data.common import config
+from data.common.mb import dump
 
 MB = config.MB_DIR
-DUMP = MB / "mbdump"
-ARCHIVE = MB / "mbdump.tar.bz2"
+DUMP = config.DUMP_DIR / "mb/mbdump"
+ARCHIVE = config.DUMP_DIR / "mb/mbdump.tar.bz2"
 OUT = MB / "release_group_tracks.parquet"
 SIMPLE = MB / "simple"
 
@@ -73,15 +74,19 @@ SCHEMAS = {
 
 
 def extract():
-    if all((DUMP / f).exists() for f in FILES):
+    need = [f for f in FILES if dump.stale(DUMP / f, ARCHIVE)]
+    if not need:
         return
     if not ARCHIVE.exists():
         raise FileNotFoundError(ARCHIVE)
     DUMP.mkdir(parents=True, exist_ok=True)
-    print("extracting selected MB tables...", flush=True)
+    print("extracting", len(need), "MB tables...", flush=True)
     subprocess.run(
-        ["tar", "-xjf", str(ARCHIVE), "-C", str(MB)] + [f"mbdump/{f}" for f in FILES], check=True
+        ["tar", "-xjf", str(ARCHIVE), "-C", str(DUMP.parent)] + [f"mbdump/{f}" for f in need],
+        check=True,
     )
+    for f in need:
+        dump.mark(DUMP / f, ARCHIVE)
 
 
 def simplify():
@@ -89,13 +94,14 @@ def simplify():
     for t, fields in FIELDS.items():
         src = DUMP / t
         dst = SIMPLE / f"{t}.tsv"
-        if dst.exists() and dst.stat().st_size > 0:
+        if not dump.stale(dst, ARCHIVE):
             continue
         print("cut", t, flush=True)
         with dst.open("wb") as fh:
             subprocess.run(
                 ["cut", "-f" + ",".join(str(x) for x in fields), str(src)], stdout=fh, check=True
             )
+        dump.mark(dst, ARCHIVE)
 
 
 def run(wanted_path: Path):
