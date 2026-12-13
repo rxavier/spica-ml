@@ -210,13 +210,18 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     con.execute(f"""COPY (SELECT * FROM tr_out ORDER BY source, sequence_id, position)
                     TO '{OUT / "transitions.parquet"}' (FORMAT PARQUET)""")
 
-    tk3 = pl.from_arrow(con.sql("SELECT * FROM rec").to_arrow_table())
+    # Round-trip the catalogue through parquet rather than Arrow: polars reads
+    # that directly, and the data venv does not carry pyarrow for one conversion.
+    rec_tmp = OUT / "tracks.rec.tmp.parquet"
+    con.execute(f"""COPY (SELECT * FROM rec) TO '{rec_tmp}' (FORMAT PARQUET)""")
     plays_n = con.execute("SELECT count(*) FROM plays").fetchone()[0]
     tr_n, _, _ = con.execute(
         "SELECT count(*), count(DISTINCT source), count(DISTINCT sequence_id) FROM tr_out"
     ).fetchone()
     con.close()
 
+    tk3 = pl.read_parquet(rec_tmp)
+    rec_tmp.unlink()
     tmp = OUT / "tracks.lowlevel.tmp.parquet"
     missing = attach_lowlevel(tk3, tmp)
     missing_vec = attach_vectors(tmp, OUT / "tracks.parquet")
