@@ -1,10 +1,10 @@
-"""Append the radio sources (BBC, WXYC, ABC, NTS, WMBR, Cadence) to the assembled dataset.
+"""Append the radio sources to the assembled dataset.
 
 `build_dataset` reads the KEXP SQLite and the Deezer export, and those sources
 were deleted once the dataset was assembled, so radio joins at this stage
 instead: the assembled tracks and transitions are read back, the radio rows are
-appended, and the downstream stages (resolve_mbids -> refresh_genres ->
-fill_years -> build_features) run as usual.
+appended, and the downstream stages (resolve_mbids -> fill_years ->
+build_features) run as usual.
 
 A programme is already a human sequence, but only adjacent plays with a small gap
 are genuinely consecutive, so a run breaks wherever the gap is missing or outside
@@ -15,9 +15,16 @@ the station's window:
     wmbr   [0, 1800] s   interval between starts; long prog/psych tracks are normal
 
 Idempotent: any existing radio rows are dropped before appending.
+
+Memory: the plays are streamed from DuckDB in play order and processed one
+airing at a time; new transitions are written to parquet parts rather than held
+as a list of dicts. Only the new track catalogue is kept in memory, because
+`genres_for` is a Python lookup.
 """
 
 from __future__ import annotations
+
+from itertools import groupby
 
 import polars as pl
 
@@ -27,15 +34,29 @@ from data.common.helpers import genres_for, k
 OUT = config.DATASET
 GAP = {"bbc6": (-2, 120), "bbc1": (-2, 120), "bbc2": (-2, 120),
        "bbc1xtra": (-2, 120), "bbcasian": (-2, 120),
-       "wxyc": (0, 480), "abc": (-2, 120), "nts": (-120, 300),
+       "wxyc": (0, 480), "abc": (-2, 120), "abcdoublej": (-2, 120), "nts": (-120, 300),
        # WMBR has no durations: gap is start-to-start and long prog/psych
        # tracks are normal, so the window is wider than WXYC's.
        "wmbr": (0, 1800),
        # Cadence reports start and end per song, so the gap is BBC-style silence.
-       "wbgo": (-2, 120), "jazz24": (-2, 120), "kutx": (-2, 120), "wyep": (-2, 120)}
+       "wbgo": (-2, 120), "jazz24": (-2, 120), "kutx": (-2, 120), "wyep": (-2, 120),
+       # Spinitron has no durations: start-to-start, minute resolution, and the
+       # measured repertoire (bop, blues, world) runs long, so the window is wide.
+       # A station must be listed here when its crawl succeeds; `run` warns about
+       # any station in the plays that falls through to the default window.
+       **{s: (0, 600) for s in (
+           "wqsv", "wevl", "kuaa", "wdcb", "kcsm", "kbem", "kkup", "kpoo",
+           "ktuh", "wzrd", "kuyi", "ksvr", "kzum", "weci")},
+       # WFMU offsets are into the archive MP3, so gaps are real; the window has
+       # to admit long avant/ambient tracks but cut DJ talk between them.
+       "wfmu": (0, 900)}
 PLAYS = [config.BBC_DIR / "plays.parquet", config.WXYC_DIR / "plays.parquet",
          config.ABC_DIR / "plays.parquet", config.DATA / "nts" / "plays.parquet",
-         config.WMBR_DIR / "plays.parquet", config.CADENCE_DIR / "plays.parquet"]
+         config.WMBR_DIR / "plays.parquet", config.CADENCE_DIR / "plays.parquet",
+         config.SPINITRON_DIR / "plays.parquet", config.WFMU_DIR / "plays.parquet"]
+
+COLS = ("station", "airdate", "pid", "position", "gap_next", "artist", "title",
+        "release_year", "isrc", "artist_mbid")
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
@@ -53,19 +74,47 @@ def runs(rows: list[dict], station: str) -> list[list[dict]]:
     return out
 
 
-def run() -> None:
-    available = [p for p in PLAYS if p.exists()]
-    plays = pl.concat([pl.read_parquet(p) for p in available], how="diagonal_relaxed")
-    tracks = pl.read_parquet(OUT / "tracks.parquet")
-    trans = pl.read_parquet(OUT / "transitions.parquet")
+def run(memory_limit: str = "2GB", threads: int = 2) -> None:
+    import duckdb
+
+    available = [str(p) for p in PLAYS if p.exists()]
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET threads={threads}")
+    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    con.execute("SET preserve_insertion_order=false")
+
+    stations = {r[0] for r in con.execute(
+        f"SELECT DISTINCT station FROM read_parquet([{', '.join(repr(p) for p in available)}], "
+        "union_by_name=true)").fetchall()}
+    unknown = sorted(stations - set(GAP))
+    if unknown:
+        print(f"warning: no gap window for {', '.join(unknown)}; using the default",
+              flush=True)
+
+    cur = con.execute(f"""
+      SELECT {', '.join(COLS)} FROM read_parquet(
+        [{', '.join(repr(p) for p in available)}], union_by_name=true)
+      ORDER BY station, airdate, pid, position""")
 
     new_tracks: dict[str, dict] = {}
-    new_trans: list[dict] = []
+    trans_buf: list[dict] = []
+    trans_parts: list = []
     seq_count = 0
 
-    for g in plays.sort(["station", "airdate", "pid", "position"]).partition_by(
-            ["station", "airdate", "pid"], maintain_order=True):
-        rows = g.to_dicts()
+    def write_trans():
+        nonlocal trans_buf
+        if not trans_buf:
+            return
+        part = OUT / f"new-trans-{len(trans_parts):04d}.parquet"
+        pl.DataFrame(trans_buf, infer_schema_length=None).write_parquet(part)
+        trans_parts.append(part)
+        trans_buf = []
+
+    def process(rows: list[dict]):
+        nonlocal seq_count
+        if not rows:
+            return
         station = rows[0]["station"]
         for run_no, chunk in enumerate(runs(rows, station)):
             if len(chunk) < 2:
@@ -80,34 +129,82 @@ def run() -> None:
                     gs, how = genres_for(r["artist"], None, r.get("artist_mbid"))
                     new_tracks[key] = {
                         "id": key, "source": station, "artist": r["artist"],
-                        "title": r["title"], "album": None,
-                        "year": r.get("release_year"),
+                        "title": r["title"], "album": None, "year": r.get("release_year"),
                         "mbid": None, "isrc": r.get("isrc"), "genres": gs,
                         "genre_source": how,
                     }
             for i in range(1, len(chunk)):
                 a, b = chunk[i - 1], chunk[i]
-                new_trans.append({
+                trans_buf.append({
                     "source": station, "sequence_id": seqid, "position": i,
                     "prev_id": ids[i - 1], "next_id": ids[i],
                     "same_artist": k(a["artist"]) == k(b["artist"]),
                 })
+            if len(trans_buf) >= 200_000:
+                write_trans()
 
-    print(f"radio: {seq_count:,} sequences, {len(new_trans):,} transitions, "
-          f"{len(new_tracks):,} distinct tracks", flush=True)
+    # stream in play order; only a batch plus the trailing partial airing is held
+    pending: list[dict] = []
+    while True:
+        batch = cur.fetchmany(100_000)
+        if not batch:
+            break
+        pending.extend(dict(zip(COLS, r)) for r in batch)
+        last = (pending[-1]["station"], pending[-1]["airdate"], pending[-1]["pid"])
+        cut = len(pending)
+        while cut > 0 and (pending[cut - 1]["station"], pending[cut - 1]["airdate"],
+                           pending[cut - 1]["pid"]) == last:
+            cut -= 1
+        for _, grp in groupby(pending[:cut],
+                              key=lambda r: (r["station"], r["airdate"], r["pid"])):
+            process(list(grp))
+        pending = pending[cut:]
+    process(pending)
+    write_trans()
+    con.close()
 
-    tdf = pl.DataFrame(list(new_tracks.values()), infer_schema_length=None)
-    rdf = pl.DataFrame(new_trans, infer_schema_length=None)
+    print(f"radio: {seq_count:,} sequences, {len(new_tracks):,} distinct tracks",
+          flush=True)
 
-    keep = ~pl.col("source").is_in(list(GAP))
-    tracks = pl.concat([tracks.filter(keep), tdf], how="diagonal_relaxed")
-    trans = pl.concat([trans.filter(keep), rdf], how="diagonal_relaxed")
-    tracks.write_parquet(OUT / "tracks.parquet")
-    trans.write_parquet(OUT / "transitions.parquet")
+    # new catalogue, in chunks so the dict is not turned into one frame
+    track_parts = []
+    items = list(new_tracks.values())
+    for i in range(0, len(items), 200_000):
+        part = OUT / f"new-tracks-{i // 200_000:04d}.parquet"
+        pl.DataFrame(items[i:i + 200_000], infer_schema_length=None).write_parquet(part)
+        track_parts.append(part)
 
+    # keep the sources that are not rebuilt from plays (kexp/deezer)
+    gap_list = ", ".join(repr(s) for s in GAP)
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    kept_tracks = OUT / "kept-tracks.parquet"
+    kept_trans = OUT / "kept-trans.parquet"
+    con.execute(f"""COPY (SELECT * FROM read_parquet('{OUT / 'tracks.parquet'}')
+                    WHERE source NOT IN ({gap_list})) TO '{kept_tracks}' (FORMAT PARQUET)""")
+    con.execute(f"""COPY (SELECT * FROM read_parquet('{OUT / 'transitions.parquet'}')
+                    WHERE source NOT IN ({gap_list})) TO '{kept_trans}' (FORMAT PARQUET)""")
+    con.close()
+
+    # union by name in DuckDB: the kept and new parts can differ in column set
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    for parts, out in (( [kept_tracks, *track_parts], OUT / "tracks.parquet"),
+                       ([kept_trans, *trans_parts], OUT / "transitions.parquet")):
+        files = ", ".join(repr(str(p)) for p in parts)
+        con.execute(f"""COPY (SELECT * FROM read_parquet([{files}], union_by_name=true))
+                        TO '{out}' (FORMAT PARQUET)""")
+    con.close()
+    for p in [kept_tracks, kept_trans, *track_parts, *trans_parts]:
+        p.unlink()
+
+    tracks = pl.read_parquet(OUT / "tracks.parquet", columns=["source"])
+    trans = pl.read_parquet(OUT / "transitions.parquet", columns=["source"])
     print(f"assembled: tracks {tracks.height:,} | transitions {trans.height:,}")
-    print(tracks.group_by("source").len().sort("source"))
-    print(trans.group_by("source").len().sort("source"))
+    print(tracks.group_by("source").len().sort("source"), flush=True)
+    print(trans.group_by("source").len().sort("source"), flush=True)
 
 
 if __name__ == "__main__":

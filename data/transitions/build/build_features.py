@@ -1,20 +1,25 @@
 """Join AcousticBrainz features and collapse the assembled plays to recordings.
 
-The output of this stage is the dataset: one row per recording, carrying both AB
-levels, plus the transitions between recordings. ``output/`` keeps the per-play
-rows it was assembled from.
+The output of this stage is the dataset: one row per recording, carrying the
+lowlevel vector and the ranker's vector means, plus the transitions between
+recordings. ``output/`` keeps the per-play rows it was assembled from.
 
 A track survives only if it has a **lowlevel** vector: that is the surface the
 model consumes (377 of the 527 dims after dropping undefined columns). The 71
 highlevel classifiers are not part of this dataset at all -- they were model
-input until v9-nohl, and negative mining that used them has been removed.
+input until `v9-nohl`, and negative mining that used them has been removed.
+
+No holes are allowed: a track without features breaks the run. (The old
+`SPICA_MAX_MISSING` experiment was measured at -7.6% and is gone.)
+
+Run-breaking is done in DuckDB, not in Python. The previous implementation held
+every transition as a dict (~10 GB at 7M rows); the new one streams, spills to
+`temp_directory`, and never materialises the plays.
 """
 
 from __future__ import annotations
 
-import os
 import zlib
-from collections import defaultdict
 
 import polars as pl
 
@@ -33,10 +38,6 @@ VECTOR_NAMES = tuple(
     for group, n in (("mfcc", 13), ("gfcc", 13), ("barkbands", 27),
                      ("erbbands", 40), ("melbands", 40))
     for i in range(n))
-# How many consecutive tracks without features a *training* run may step over
-# instead of breaking. Validation and test always use 0: a hole is an artefact
-# of AcousticBrainz coverage, never something a deployed ranker sees.
-MAX_MISSING = int(os.environ.get("SPICA_MAX_MISSING", "0"))
 
 
 def split_for(source, seq):
@@ -44,28 +45,8 @@ def split_for(source, seq):
     return "train" if h < 7 else ("val" if h < 9 else "test")
 
 
-def load_lowlevel_ids() -> set[str]:
-    """Membership in the lowlevel surface -- the gate for what the model can use."""
-    return set(pl.read_parquet(LL, columns=["mbid"])["mbid"].to_list())
-
-
-def recording_id(source: str, mbid: str) -> str:
-    """The catalogue's key: a recording within a source.
-
-    Ingest keyed a track by its play id whenever KEXP had no recording_id at
-    fetch time (73% of plays), and MBID resolution happened afterwards, so one
-    recording can be spread over hundreds of rows. They are the same candidate:
-    same mbid means the same feature vector, so no model can tell them apart.
-    """
-    return f"{source}:{mbid}"
-
-
-def collapse(tk2: pl.DataFrame) -> pl.DataFrame:
-    """One row per (source, recording), deterministically the lowest play id."""
-    tk2 = tk2.sort(["source", "mbid", "id"]).with_columns(
-        pl.format("{}:{}", pl.col("source"), pl.col("mbid")).alias("id")
-    )
-    return tk2.unique(subset=["source", "mbid"], keep="first", maintain_order=True)
+def recording_id(source, seq):
+    return f"{source}:{seq}"
 
 
 def attach_lowlevel(tk3: pl.DataFrame, path) -> int:
@@ -100,121 +81,142 @@ def attach_vectors(src, path) -> int:
     return int(missing)
 
 
-def run():
-    tr = pl.read_parquet(SRC / "transitions.parquet")
-    tk = pl.read_parquet(SRC / "tracks.parquet")
-    tmap = {r["id"]: r for r in tk.iter_rows(named=True)}
-    ll_ids = load_lowlevel_ids()
-    print("lowlevel MBIDs", len(ll_ids), flush=True)
-    byseq = defaultdict(list)
-    for r in tr.iter_rows(named=True):
-        byseq[(r["source"], r["sequence_id"])].append(r)
-    out = []
-    used = set()
-    for (source, seq), rows in byseq.items():
-        rows.sort(key=lambda x: x["position"])
-        ids = [rows[0]["prev_id"]] + [r["next_id"] for r in rows]
-        run = []
-        run_no = 0
-        # the split belongs to the sequence, not to a run: it must not depend on
-        # how many holes a build happens to step over
-        split = split_for(source, seq)
-        max_missing = MAX_MISSING if split == "train" else 0
+def run(memory_limit: str = "1GB", threads: int = 2):
+    import duckdb
 
-        def flush():
-            nonlocal run_no
-            if len(run) < 2:
-                return
-            run_no += 1
-            sid = f"{seq}:{run_no}"
-            for i in range(1, len(run)):
-                a, b = run[i - 1], run[i]
-                out.append(
-                    {
-                        "source": source,
-                        "sequence_id": sid,
-                        "position": i,
-                        "prev_id": a,
-                        "next_id": b,
-                        "same_artist": tmap[a]["artist"].strip().lower()
-                        == tmap[b]["artist"].strip().lower(),
-                        "split": split,
-                    }
-                )
-                used.add(a)
-                used.add(b)
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET threads={threads}")
+    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_features'}'")
+    con.execute("SET preserve_insertion_order=false")
 
-        missing = 0
-        for tid in ids:
-            m = tmap.get(tid)
-            ok = bool(m and m["mbid"] and m["mbid"] in ll_ids)
-            if not ok:
-                missing += 1
-                if missing > max_missing:
-                    flush()
-                    run = []
-                    missing = 0
-                continue
-            missing = 0
-            run.append(tid)
-        flush()
-    tr2 = pl.DataFrame(out, infer_schema_length=None).sort(["source", "sequence_id", "position"])
-    c = tr2.with_columns(
-        pl.col("prev_id").shift(-1).over("sequence_id").alias("_np"),
-        pl.col("position").shift(-1).over("sequence_id").alias("_npos"),
-    )
-    bad = c.filter(
-        (pl.col("_np").is_not_null() & (pl.col("_np") != pl.col("next_id")))
-        | (pl.col("_npos").is_not_null() & (pl.col("_npos") != pl.col("position") + 1))
-    )
-    print("chain violations", bad.height, flush=True)
-    if bad.height:
-        tr2 = tr2.join(bad.select("sequence_id").unique(), on="sequence_id", how="anti")
-    rows = []
-    for tid in used:
-        m = tmap[tid]
-        d = {
-            "id": tid,
-            "source": m["source"],
-            "artist": m["artist"],
-            "title": m["title"],
-            "album": m["album"],
-            "year": m["year"],
-            "mbid": m["mbid"],
-            "genres": m.get("genres") or [],
-        }
-        rows.append(d)
-    tk2 = pl.DataFrame(rows, infer_schema_length=None)
+    con.execute(f"CREATE TEMP TABLE tr AS SELECT source, sequence_id, position, "
+                f"prev_id, next_id FROM read_parquet('{SRC / 'transitions.parquet'}')")
+    con.execute(f"CREATE TEMP TABLE tk AS SELECT id, source, artist, title, album, year, "
+                f"mbid, genres FROM read_parquet('{SRC / 'tracks.parquet'}')")
+    con.execute(f"CREATE TEMP TABLE ll AS SELECT DISTINCT mbid FROM read_parquet('{LL}')")
 
-    # Collapse plays onto recordings before anything else reads the ids.
-    play_to_recording = {
-        pid: recording_id(src, mb)
-        for pid, src, mb in zip(
-            tk2["id"].to_list(), tk2["source"].to_list(), tk2["mbid"].to_list()
-        )
-    }
-    tr2 = tr2.with_columns(
-        pl.col(c).replace_strict(play_to_recording, default=pl.col(c)).alias(c)
-        for c in ("prev_id", "next_id")
-    )
-    plays = tk2.height
-    tk3 = collapse(tk2)
+    # 1. one row per position in a sequence: prev_id of the first row, then every
+    #    next_id. A track is usable only if it exists and its mbid has features.
+    #    Positions start at 1 and are unique within a sequence (every source).
+    con.execute("""
+    CREATE TEMP TABLE ok_ids AS
+    SELECT s.source, s.sequence_id, s.idx, s.id, coalesce(t.ok, false) AS ok, t.artist
+    FROM (
+      SELECT source, sequence_id, 0::BIGINT AS idx, prev_id AS id FROM tr
+      WHERE position = 1
+      UNION ALL
+      SELECT source, sequence_id, position AS idx, next_id AS id FROM tr
+    ) s
+    LEFT JOIN (
+      SELECT t.id, t.artist, (ll.mbid IS NOT NULL) AS ok
+      FROM tk t LEFT JOIN ll USING (mbid)
+    ) t ON t.id = s.id
+    """)
+
+    # 2. a run ends at every unusable track; run_id counts breaks per sequence
+    con.execute("""
+    CREATE TEMP TABLE runs AS
+    SELECT *,
+           sum(CASE WHEN ok THEN 0 ELSE 1 END)
+             OVER (PARTITION BY source, sequence_id ORDER BY idx) AS run_id
+    FROM ok_ids
+    """)
+
+    # 3. adjacent usable pairs inside a run
+    con.execute("""
+    CREATE TEMP TABLE pairs AS
+    SELECT source, sequence_id, run_id, idx AS prev_idx, id AS prev_id,
+           artist AS prev_artist, row_number() OVER w AS rn,
+           lead(id) OVER w AS next_id,
+           lead(artist) OVER w AS next_artist,
+           lead(idx)  OVER w AS next_idx
+    FROM runs WHERE ok
+    WINDOW w AS (PARTITION BY source, sequence_id, run_id ORDER BY idx)
+    """)
+
+    # 4. runs are numbered only when they emit at least one pair, in order
+    con.execute("""
+    CREATE TEMP TABLE run_no AS
+    SELECT source, sequence_id, run_id,
+           row_number() OVER (PARTITION BY source, sequence_id ORDER BY run_id) AS run_no
+    FROM (SELECT DISTINCT source, sequence_id, run_id FROM pairs WHERE next_id IS NOT NULL)
+    """)
+
+    # 5. the split belongs to the sequence, not the run
+    seqs = con.execute("SELECT DISTINCT source, sequence_id FROM tr").fetchall()
+    con.execute("CREATE TEMP TABLE split (source VARCHAR, sequence_id VARCHAR, split VARCHAR)")
+    con.executemany("INSERT INTO split VALUES (?,?,?)",
+                    [(s, q, split_for(s, q)) for s, q in seqs])
+
+    con.execute("""
+    CREATE TEMP TABLE tr_final AS
+    SELECT p.source,
+           p.sequence_id || ':' || CAST(r.run_no AS VARCHAR) AS sequence_id,
+           CAST(p.rn AS BIGINT) AS position,
+           p.prev_id, p.next_id,
+           lower(trim(coalesce(p.prev_artist, ''))) = lower(trim(coalesce(p.next_artist, '')))
+             AS same_artist,
+           s.split
+    FROM pairs p
+    JOIN run_no r USING (source, sequence_id, run_id)
+    JOIN split s USING (source, sequence_id)
+    WHERE p.next_id IS NOT NULL
+    """)
+
+    # 6. used plays -> catalogue rows; one row per (source, recording), the
+    #    lowest play id wins, and the id becomes "<source>:<mbid>"
+    con.execute("""
+    CREATE TEMP TABLE plays AS
+    SELECT t.* FROM tk t
+    SEMI JOIN (SELECT DISTINCT id FROM (
+        SELECT prev_id AS id FROM tr_final UNION ALL SELECT next_id FROM tr_final)) u
+      ON u.id = t.id
+    """)
+    con.execute("""
+    CREATE TEMP TABLE rec AS
+    SELECT * EXCLUDE (rn) FROM (
+      SELECT source, source || ':' || mbid AS id, artist, title, album, year, mbid, genres,
+             row_number() OVER (PARTITION BY source, mbid ORDER BY id) AS rn
+      FROM plays)
+    WHERE rn = 1
+    """)
+
+    # 7. rewrite transitions to recording ids
+    con.execute("""
+    CREATE TEMP TABLE pid_map AS SELECT id AS play_id, source || ':' || mbid AS rec_id FROM plays
+    """)
+    con.execute("""
+    CREATE TEMP TABLE tr_out AS
+    SELECT f.source, f.sequence_id, f.position,
+           coalesce(mp.rec_id, f.prev_id) AS prev_id,
+           coalesce(mn.rec_id, f.next_id) AS next_id,
+           f.same_artist, f.split
+    FROM tr_final f
+    LEFT JOIN pid_map mp ON mp.play_id = f.prev_id
+    LEFT JOIN pid_map mn ON mn.play_id = f.next_id
+    """)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    tr2.write_parquet(OUT / "transitions.parquet")
-    # Two left joins onto the same key: the second must read the first's output,
-    # otherwise it would write the frame without the 527 lowlevel columns.
+    con.execute(f"""COPY (SELECT * FROM tr_out ORDER BY source, sequence_id, position)
+                    TO '{OUT / 'transitions.parquet'}' (FORMAT PARQUET)""")
+
+    tk3 = pl.from_arrow(con.sql("SELECT * FROM rec").to_arrow_table())
+    plays_n = con.execute("SELECT count(*) FROM plays").fetchone()[0]
+    tr_n, _, _ = con.execute(
+        "SELECT count(*), count(DISTINCT source), count(DISTINCT sequence_id) "
+        "FROM tr_out").fetchone()
+    con.close()
+
     tmp = OUT / "tracks.lowlevel.tmp.parquet"
     missing = attach_lowlevel(tk3, tmp)
     missing_vec = attach_vectors(tmp, OUT / "tracks.parquet")
     tmp.unlink()
-    print(f"collapsed {plays:,} plays into {tk3.height:,} recordings", flush=True)
+    print(f"collapsed {plays_n:,} plays into {tk3.height:,} recordings", flush=True)
     print(f"tracks {tk3.height:,} rows, "
           f"{len(tk3.columns) + config.LOWLEVEL_DIM + len(VECTOR_NAMES)} columns, "
           f"lowlevel missing {missing:,}, vectors missing {missing_vec:,}", flush=True)
-    print("transitions", tr2.height, flush=True)
-    print(tr2.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
-    print(tr2.group_by("split").agg(pl.len().alias("n")).sort("split"), flush=True)
+    print("transitions", tr_n, flush=True)
     print(tk3.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
 
 
