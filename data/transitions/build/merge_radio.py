@@ -81,6 +81,10 @@ GAP = {
     # to admit long avant/ambient tracks but cut DJ talk between them.
     "wfmu": (0, 900),
 }
+# Sources that have been measured and dropped. They are not in PLAYS, so nothing
+# rebuilds them, but they are still excluded from the "kept" rows: leaving them
+# out of GAP alone would keep whatever the previous build wrote.
+DROPPED = ("srp2",)
 PLAYS = [
     config.BBC_DIR / "plays.parquet",
     config.WXYC_DIR / "plays.parquet",
@@ -260,7 +264,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     print(f"radio: {seq_count:,} sequences, {len(seen_ids):,} distinct tracks", flush=True)
 
     # keep the sources that are not rebuilt from plays (kexp/deezer)
-    gap_list = ", ".join(repr(s) for s in GAP)
+    gap_list = ", ".join(repr(s) for s in (*GAP, *DROPPED))
     con = connect(memory_limit, threads)
     kept_tracks = OUT / "kept-tracks.parquet"
     kept_trans = OUT / "kept-trans.parquet"
