@@ -89,10 +89,11 @@ def attach_vectors(src, path) -> int:
 def run(memory_limit: str = "1GB", threads: int = 2):
     import duckdb
 
+    config.TMP.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{memory_limit}'")
     con.execute(f"SET threads={threads}")
-    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_features'}'")
+    con.execute(f"SET temp_directory='{config.TMP / 'duckdb_features'}'")
     con.execute("SET preserve_insertion_order=false")
 
     con.execute(

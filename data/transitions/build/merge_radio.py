@@ -117,15 +117,21 @@ def runs(rows: list[dict], station: str) -> list[list[dict]]:
     return out
 
 
-def run(memory_limit: str = "2GB", threads: int = 2) -> None:
+def connect(memory_limit: str = "2GB", threads: int = 2):
     import duckdb
 
-    available = [str(p) for p in PLAYS if p.exists()]
+    config.TMP.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{memory_limit}'")
     con.execute(f"SET threads={threads}")
-    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    con.execute(f"SET temp_directory='{config.TMP / 'duckdb_merge'}'")
     con.execute("SET preserve_insertion_order=false")
+    return con
+
+
+def run(memory_limit: str = "2GB", threads: int = 2) -> None:
+    available = [str(p) for p in PLAYS if p.exists()]
+    con = connect(memory_limit, threads)
 
     stations = {
         r[0]
@@ -234,9 +240,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
 
     # keep the sources that are not rebuilt from plays (kexp/deezer)
     gap_list = ", ".join(repr(s) for s in GAP)
-    con = duckdb.connect()
-    con.execute(f"SET memory_limit='{memory_limit}'")
-    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    con = connect(memory_limit, threads)
     kept_tracks = OUT / "kept-tracks.parquet"
     kept_trans = OUT / "kept-trans.parquet"
     con.execute(f"""COPY (SELECT * FROM read_parquet('{OUT / "tracks.parquet"}')
@@ -246,9 +250,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     con.close()
 
     # union by name in DuckDB: the kept and new parts can differ in column set
-    con = duckdb.connect()
-    con.execute(f"SET memory_limit='{memory_limit}'")
-    con.execute(f"SET temp_directory='{config.DATA / 'tmp' / 'duckdb_merge'}'")
+    con = connect(memory_limit, threads)
     for parts, out in (
         ([kept_tracks, *track_parts], OUT / "tracks.parquet"),
         ([kept_trans, *trans_parts], OUT / "transitions.parquet"),

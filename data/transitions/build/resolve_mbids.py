@@ -10,10 +10,11 @@ OUT = config.DATASET / "tracks_resolved.parquet"
 
 
 def run():
+    config.TMP.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
     con.execute("SET memory_limit='10GB'")
     con.execute("SET threads=2")
-    con.execute(f"SET temp_directory='{config.MB_DIR / 'tmp'}'")
+    con.execute(f"SET temp_directory='{config.TMP / 'duckdb_resolve'}'")
     con.execute(f"""
     CREATE TABLE lookup AS
     SELECT akey, tkey, min(mbid) AS mbid

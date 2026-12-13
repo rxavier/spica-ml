@@ -14,6 +14,11 @@ were trivially separable. Artist/genre negative mining is gone.
 This stage emits ids and metadata only. The per-track feature vectors live once,
 in ``tracks.parquet``; the trainer joins them through ``ctx_pool``/``pos_pool``,
 so nothing here has to decode 527 lowlevel columns.
+
+Sequences are streamed in order and expanded one at a time. Holding every
+transition as a dict (~5 GB at 7M rows, twice that after the radio merge) was
+the only reason this stage needed a big machine; DuckDB sorts and spills, and
+Python sees one sequence at a time.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from data.common import config
 
 SRC = config.FEATURES
 OUT = config.CONTEXT
+COLS = ("source", "sequence_id", "split", "position", "prev_id", "next_id")
 
 
 def load():
@@ -49,6 +55,29 @@ def load():
     return info
 
 
+def _stream(path, batch: int = 200_000):
+    """Transitions in sequence order, a batch at a time."""
+    import duckdb
+
+    config.TMP.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("SET memory_limit='1GB'")
+    con.execute("SET threads=2")
+    con.execute(f"SET temp_directory='{config.TMP / 'duckdb_context'}'")
+    cur = con.execute(
+        f"""SELECT {", ".join(COLS)} FROM read_parquet('{path}')
+            ORDER BY source, sequence_id, position"""
+    )
+    try:
+        while True:
+            rows = cur.fetchmany(batch)
+            if not rows:
+                break
+            yield from (dict(zip(COLS, r)) for r in rows)
+    finally:
+        con.close()
+
+
 def run(context=6, seed=42, src=None, out=None, chunk=20000):
     global SRC, OUT
     if src:
@@ -56,10 +85,6 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
     if out:
         OUT = Path(out)
     info = load()
-    tr = pl.read_parquet(SRC / "transitions.parquet")
-    by = defaultdict(list)
-    for r in tr.iter_rows(named=True):
-        by[(r["source"], r["sequence_id"], r["split"])].append(r)
     outdir = OUT / "parts"
     outdir.mkdir(parents=True, exist_ok=True)
     buffers = defaultdict(list)
@@ -76,8 +101,9 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
         parts[split].append(p)
         buffers[split] = []
 
-    for (source, seq, split), rows in by.items():
+    def expand(rows: list[dict]) -> None:
         rows.sort(key=lambda x: x["position"])
+        source, seq, split = rows[0]["source"], rows[0]["sequence_id"], rows[0]["split"]
         tids = [rows[0]["prev_id"]] + [r["next_id"] for r in rows]
         for k in range(1, len(tids)):
             pos = tids[k]
@@ -111,6 +137,19 @@ def run(context=6, seed=42, src=None, out=None, chunk=20000):
             )
             if len(buffers[split]) >= chunk:
                 flush(split)
+
+    pending: list[dict] = []
+    for r in _stream(SRC / "transitions.parquet"):
+        if pending and (r["source"], r["sequence_id"]) != (
+            pending[0]["source"],
+            pending[0]["sequence_id"],
+        ):
+            expand(pending)
+            pending = []
+        pending.append(r)
+    if pending:
+        expand(pending)
+
     for s in list(buffers):
         flush(s)
     OUT.mkdir(parents=True, exist_ok=True)

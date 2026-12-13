@@ -30,6 +30,9 @@ VECTORS = AB_DIR / "lowlevel_vectors.parquet"
 #   output/             assembled from the sources: source-keyed tracks, years, MBIDs
 #   output/features/    after joining AcousticBrainz; only tracks with a lowlevel vector
 #   output/context/     context/positive rows built from the feature transitions
+# DuckDB spill space. The stages that set `temp_directory` create the
+# subdirectory they use, so a tree without data/data/tmp still runs.
+TMP = DATA / "tmp"
 DATASET = DATA / "output"
 FEATURES = DATASET / "features"
 CONTEXT = DATASET / "context"
