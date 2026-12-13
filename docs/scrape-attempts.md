@@ -53,6 +53,7 @@ matter how clean its playlists are.
 | metal-show backfill (all 377 stations) | same limit; not feasible without a long back-off and low concurrency |
 | KPHT | crawled, then **0 airings after filtering**: every show is titled `FAT 99 <date>`, i.e. scheduler output |
 | resume, 2026-12-13 (KBCS, KSQD, KMNO, KMUN, WECI) | feeds served, then playlist pages settled at **~0.2 pages/s**: every request 429s and the retry ladder absorbs the rest. Stopped rather than keep hammering; the cached feeds are kept |
+| **Sveriges Radio P2** | built and measured, then removed: 798,016 plays over 6,486 days (2005-2022) but only **0.29 usable transitions per 100 plays** |
 
 The 403 was not rate limiting: `httpx` got a 146-byte Forbidden page for every
 URL, including ones `curl` fetched successfully in the same minute. Adding a
@@ -100,6 +101,29 @@ Every metal source found has a **rolling window only** — none can be backfille
 - Worst offenders: WZRD 62.5%, KUYI 42.7%, KTUH 29.0%, KBEM 20.8%, WDCB 19.0%.
   Clean: WQSV, WEVL, KUAA, KZUM, KKUP, KCSM.
 - Metal-titled airings are **0.2% automated** — 99.8% human-entered.
+
+### Sveriges Radio P2 — measured, then dropped
+
+P2 was the best-structured source found in the December survey: a documented API
+(`getplaylistbychannelid?id=163`), one call per day, `size=500` for a full day,
+real start and stop per song, and **composer kept separate from performers**,
+which is the field arrangement BBC Radio 3 and ABC Classic lacked. The archive
+goes back to 2005 and the repertoire is classical, jazz, world and folk.
+
+It still failed, and for a reason that is worth writing down: the titles are in
+**Swedish**, so exact artist+title resolution against the MusicBrainz index lands
+about **14%** of entries, or 20.6% if ensemble credits are split at the first
+comma ("Bill Frisell, Jenny Scheimann, … " never matches as one artist). With
+both ends of a pair needing to resolve, the yield was **0.29 usable transitions
+per 100 plays** over 798,016 plays.
+
+That is below every accepted source and below the BBC Radio 3 attempt that was
+rejected on the same measurements. A composer field is not enough on its own:
+the identity path has to land in the language the MB index is written in.
+
+The crawl and the store are kept (`data/data/sr/`), so a different resolution
+strategy — splitting ensemble credits, or matching on composer + work — can be
+tested without re-crawling. The source is not wired into `merge_radio`.
 
 ### What the 429 actually costs
 
