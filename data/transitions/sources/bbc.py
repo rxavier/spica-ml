@@ -33,8 +33,10 @@ BASE = "https://www.bbc.co.uk"
 # Station pids. 6 Music is the indie/alternative station; 1Xtra carries
 # hip-hop/R&B and the Asian Network carries South Asian music, which the rest
 # of the corpus barely represents.
-STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v",
-            "bbc1xtra": "p00fzl64", "bbcasian": "p00fzl68"}
+# 1Xtra and Asian Network use the same route and their pids are verified, but
+# they were probed and rejected: 1.27 and 0.00 usable transitions per 100 plays
+# (see docs/scrape-attempts.md). Fetch them explicitly if that changes.
+STATIONS = {"bbc6": "p00fzl65", "bbc1": "p00fzl86", "bbc2": "p00fzl8v"}
 CONCURRENCY = 12
 PID = re.compile(r"/programmes/([a-z0-9]{7,10})")
 
