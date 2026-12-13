@@ -38,7 +38,17 @@ CHANNELS = {
     "jazz24": "bb30d893-0fce-4f2a-aa51-f73eb2cdd8c7",
     "kutx": "b90e054f-2565-42b1-aff5-c744bc8fc70d",
     "wyep": "d969d497-6e65-4dba-9da9-637bb8006c44",
+    # jazz/blues services that log years of history, not just the current week
+    "wrti": "de0b00b0-4f64-4461-a573-86fd4aa6dcc1",  # Temple, Philadelphia; 2016-
+    "wemu": "9ba24df4-fff9-4ee9-9d56-0bcf589f68ee",  # Eastern Michigan; 2015-
 }
+# Stations whose logging has artist and title the wrong way round: WEMU puts the
+# performer in `title` and the song in `artist`.
+SWAPPED = {"wemu"}
+# Programmes to ignore per station. WEMU relays Jazz24 overnight and at weekends,
+# and jazz24 is already a station of its own here: keeping the relay would store
+# the same sequences twice under two names.
+SKIP_PROGRAMS = {"wemu": {"Jazz24"}}
 
 
 def _dates(start: str, end: str):
@@ -151,10 +161,16 @@ def _epoch(stamp: str | None) -> int | None:
 
 
 def _episode_rows(code: str, airdate: str, episode: dict) -> list[dict]:
+    if (episode.get("programName") or "") in SKIP_PROGRAMS.get(code, ()):
+        return []
     songs = episode.get("songs") or []
     parsed = []
+    swap = code in SWAPPED
     for song in songs:
-        artist, title = _artist(song), (song.get("title") or "").strip()
+        if swap:
+            artist, title = (song.get("title") or "").strip(), _artist(song)
+        else:
+            artist, title = _artist(song), (song.get("title") or "").strip()
         if not artist or not title:
             continue
         start = (song.get("start") or {}).get("utc")

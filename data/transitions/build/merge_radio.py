@@ -50,6 +50,10 @@ GAP = {
     "jazz24": (-2, 120),
     "kutx": (-2, 120),
     "wyep": (-2, 120),
+    "wrti": (-2, 120),
+    "wemu": (-2, 120),
+    # KSDS publishes a minute clock and no durations, like the Spinitron stations.
+    "ksds": (0, 600),
     # Spinitron has no durations: start-to-start, minute resolution, and the
     # measured repertoire (bop, blues, world) runs long, so the window is wide.
     # A station must be listed here when its crawl succeeds; `run` warns about
@@ -85,6 +89,7 @@ PLAYS = [
     config.WMBR_DIR / "plays.parquet",
     config.CADENCE_DIR / "plays.parquet",
     config.SPINITRON_DIR / "plays.parquet",
+    config.KSDS_DIR / "plays.parquet",
     config.WFMU_DIR / "plays.parquet",
 ]
 

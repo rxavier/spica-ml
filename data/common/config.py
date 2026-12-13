@@ -16,6 +16,7 @@ ABC_DIR = DATA / "abc"
 WMBR_DIR = DATA / "wmbr"
 CADENCE_DIR = DATA / "cadence"
 SPINITRON_DIR = DATA / "spinitron"
+KSDS_DIR = DATA / "ksds"
 WFMU_DIR = DATA / "wfmu"
 # The 527 numeric lowlevel descriptors, keyed by MBID; joined into the catalogue
 # by build_features. This is the only AB level the model consumes, and the only
