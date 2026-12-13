@@ -273,14 +273,18 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
   sequences, once tracks without features have been dropped — an earlier
   year-based split existed here and was overwritten downstream, which made the
   column misleading.
-- 5,370,615 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6 Music 702,038 ·
-  Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC 345,155)
+- `build_dataset` writes 5,370,615 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6
+  Music 702,038 · Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC
+  345,155); `merge_radio` drops every radio source and rebuilds it from plays,
+  which takes the assembled table to **18,313,055** transitions over 2,513,699
+  sequences from 28 sources
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
-- 2,851,037 source-keyed tracks (KEXP 1,742,145 · WXYC 441,742 · BBC 6 Music
-  239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer 59,558 · ABC 59,807)
+- `build_dataset` writes 2,851,037 source-keyed tracks (KEXP 1,742,145 · WXYC
+  441,742 · BBC 6 Music 239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer
+  59,558 · ABC 59,807); after `merge_radio` the table is **7,230,627** tracks
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
 - `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
@@ -290,15 +294,16 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions and the AB lowlevel table
-- Output: **403,219 recordings** (KEXP 161,074 · NTS 76,474 · WXYC 73,379 ·
-  6 Music 33,784 · Radio 1 18,884 · Deezer 13,636 · ABC 13,076 · Radio 2
-  12,912), 606 columns
+- Output: **796,937 recordings** over 490,972 MusicBrainz recordings (KEXP
+  161,985 · WMBR 99,922 · NTS 76,719 · WXYC 73,775 · KTUH 41,381 · 6 Music
+  34,099 · KKUP 33,323 · KZUM 28,842 · WFMU 23,619 · WEVL 22,757 · KUAA 22,513 ·
+  … 28 sources in total), 668 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
   over many rows until MBID resolution gave it an identity. Those rows are
   indistinguishable to a ranker (same MBID means the same feature vector), so
-  they are collapsed here: 706,878 play rows become 403,219 recordings.
+  they are collapsed here: 1,103,318 play rows become 796,937 recordings.
   Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
@@ -319,7 +324,9 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 7,454,667 assembled transitions become **853,198**
+  are dropped, so 18,313,055 assembled transitions become **1,561,937** — the
+  radio sources run at 5.3 usable transitions per 100 plays overall, against 11.4
+  for the AcousticBrainz-covered sources that made up the first release
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -336,16 +343,17 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - No negatives are materialised: mining them is the trainer's job
 - Context is truncated at the first track missing from the catalogue; a track
   lacking artist or title drops the row
-- `pos_year` and the entries of `ctx_year` are 0 only when neither the earliest
-  official MusicBrainz year nor a source-reported release year exists; that does
-  not happen in this build. A missing year never breaks the sequence — it is a
-  metadata gap, not evidence about adjacency
+- `pos_year` and the entries of `ctx_year` are null only when neither the
+  earliest official MusicBrainz year nor a source-reported release year exists —
+  3.0% of training rows, concentrated in the stations that report no release
+  metadata at all. A missing year never breaks the sequence: it is a metadata
+  gap, not evidence about adjacency
 
 | split | rows |
 |---|---:|
-| train | 599,485 |
-| val | 169,670 |
-| test | 84,043 |
+| train | 1,094,969 |
+| val | 312,632 |
+| test | 154,336 |
 
 ## Rebuild
 
@@ -401,9 +409,9 @@ Fingerprint of the current build — compare after a rebuild:
 
 | | |
 |---|---:|
-| catalogue (`output/features/tracks.parquet`) | 405,030 rows x 668 columns (527 `ll_`, 133 vectors) |
-| catalogue rows with a year | 396,914 |
-| context rows | 859,865 (train 604,264 / val 170,930 / test 84,671) |
+| catalogue (`output/features/tracks.parquet`) | 796,937 rows x 668 columns (527 `ll_`, 133 vectors) |
+| catalogue rows with a year | 771,288 |
+| context rows | 1,561,937 (train 1,094,969 / val 312,632 / test 154,336) |
 
 Canonical copies on the server: `data/data/output/{features,context}` for the
 tables, and the training arrays at `$SPICA_PREP`
