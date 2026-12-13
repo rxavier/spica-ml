@@ -52,6 +52,11 @@ GAP = {
     "wyep": (-2, 120),
     "wrti": (-2, 120),
     "wemu": (-2, 120),
+    # bff.fm and SRF publish start times only, so these are start-to-start.
+    "bffm": (0, 900),
+    "srf3": (0, 900),
+    "virus": (0, 900),
+    "srf1": (0, 900),
     # KSDS publishes a minute clock and no durations, like the Spinitron stations.
     "ksds": (0, 600),
     # Spinitron has no durations: start-to-start, minute resolution, and the
@@ -99,6 +104,7 @@ EXCLUDED = (
     "wysu2",  # 0.39/100
     "wrti2",  # 0.00/100 (WRTI's classical channel)
     "kbia",  # 0.00/100
+    "musikwelle",  # 0.01/100 (folk/schlager: no AB coverage)
 )
 PLAYS = [
     config.BBC_DIR / "plays.parquet",
@@ -109,6 +115,8 @@ PLAYS = [
     config.CADENCE_DIR / "plays.parquet",
     config.SPINITRON_DIR / "plays.parquet",
     config.KSDS_DIR / "plays.parquet",
+    config.BFFM_DIR / "plays.parquet",
+    config.SRG_DIR / "plays.parquet",
     config.WFMU_DIR / "plays.parquet",
 ]
 
