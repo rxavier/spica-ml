@@ -52,6 +52,7 @@ matter how clean its playlists are.
 | retry with browser headers | pages served again, then **HTTP 429 rate limiting** after sustained crawling; per-request latency collapsed and every page sat in retry backoff |
 | metal-show backfill (all 377 stations) | same limit; not feasible without a long back-off and low concurrency |
 | KPHT | crawled, then **0 airings after filtering**: every show is titled `FAT 99 <date>`, i.e. scheduler output |
+| resume, 2026-12-13 (KBCS, KSQD, KMNO, KMUN, WECI) | feeds served, then playlist pages settled at **~0.2 pages/s**: every request 429s and the retry ladder absorbs the rest. Stopped rather than keep hammering; the cached feeds are kept |
 
 The 403 was not rate limiting: `httpx` got a 146-byte Forbidden page for every
 URL, including ones `curl` fetched successfully in the same minute. Adding a
@@ -100,6 +101,29 @@ Every metal source found has a **rolling window only** — none can be backfille
   Clean: WQSV, WEVL, KUAA, KZUM, KKUP, KCSM.
 - Metal-titled airings are **0.2% automated** — 99.8% human-entered.
 
+### What the 429 actually costs
+
+Roughly 800 requests in five minutes is enough to trip it. After that the
+tolerated rate is **1-2 requests/second at best and ~0.2/s once the penalty is
+in**, so a crawl of the ~157k playlist pages these five stations hold is a
+multi-day job, not an afternoon. Pacing the client (1 s delay, concurrency 2) did
+not recover the rate: the limiter, not the client, sets the ceiling.
+
+The same pass also corrected the expected yield. The pre-2022 window — the only
+one AcousticBrainz covers — is far smaller than the full archive:
+
+| station | airings 2012-2022 | airings 2012-2026 |
+|---|---|---|
+| KBCS | 4,808 | 19,556 |
+| WECI | 16,249 | 34,253 |
+| KMNO | 18,451 | 28,570 |
+| KMUN | — | 40,278 |
+| KSQD | — | 34,755 |
+
+So the queued five are worth roughly **75k usable transitions (+5%)**, not the
++12% the full-range airing counts suggested. Worth doing eventually, on a slow
+crawl; not worth antagonising the site over.
+
 ## Operational lessons
 
 - Count failed requests separately from empty ones. Several stations silently
@@ -107,3 +131,6 @@ Every metal source found has a **rolling window only** — none can be backfille
 - A short window with no rows and a failed fetch look identical unless the
   fetcher distinguishes them; it now prints `feed FAILED` and a warning total.
 - Check a source's retention before naming a crawl a backfill.
+- A rate limit is a budget, not a threshold: spend it on the sources with
+  measured yield, and stop when the site starts refusing rather than retrying
+  through it.

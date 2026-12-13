@@ -150,6 +150,7 @@ async def fetch(
     metal_only: bool = False,
     every_station: bool = False,
     skip_generic: bool = False,
+    delay: float = 0.0,
 ) -> None:
     conn = spinitron_store.connect()
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
@@ -224,6 +225,8 @@ async def fetch(
 
             async def one(pl_id: int):
                 url = f"{BASE}/{station}/pl/{pl_id}"
+                if delay:
+                    await asyncio.sleep(delay)
                 text = await _get(client, url)
                 if text is None:
                     page_fail[0] += 1
@@ -505,6 +508,13 @@ def main() -> None:
     ap.add_argument(
         "--all-stations", action="store_true", help="ignore --stations and use the whole directory"
     )
+    ap.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="seconds to wait before each playlist request; the site starts "
+        "429ing above roughly 1-2 requests/second",
+    )
     args = ap.parse_args()
     if args.step == "fetch":
         asyncio.run(
@@ -517,6 +527,7 @@ def main() -> None:
                 args.metal_only,
                 args.all_stations,
                 args.skip_generic,
+                args.delay,
             )
         )
     elif args.step == "compact":
