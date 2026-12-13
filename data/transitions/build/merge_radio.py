@@ -154,10 +154,46 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
         [{", ".join(repr(p) for p in available)}], union_by_name=true)
       ORDER BY station, airdate, pid, position""")
 
-    new_tracks: dict[str, dict] = {}
+    # Only the distinct ids are held in memory: the rows themselves go out to
+    # parquet parts as they are found, because a dict of full track dicts is a
+    # few gigabytes at this scale while a set of keys is a few hundred MB.
+    seen_ids: set[str] = set()
+    track_buf: list[dict] = []
+    track_parts: list = []
     trans_buf: list[dict] = []
     trans_parts: list = []
     seq_count = 0
+
+    def write_tracks():
+        nonlocal track_buf
+        if not track_buf:
+            return
+        part = OUT / f"new-tracks-{len(track_parts):04d}.parquet"
+        pl.DataFrame(track_buf, infer_schema_length=None).write_parquet(part)
+        track_parts.append(part)
+        track_buf = []
+
+    def add_track(station: str, r: dict, key: str) -> None:
+        if key in seen_ids:
+            return
+        seen_ids.add(key)
+        genres, how = genres_for(r["artist"], None, r.get("artist_mbid"))
+        track_buf.append(
+            {
+                "id": key,
+                "source": station,
+                "artist": r["artist"],
+                "title": r["title"],
+                "album": None,
+                "year": r.get("release_year"),
+                "mbid": None,
+                "isrc": r.get("isrc"),
+                "genres": genres,
+                "genre_source": how,
+            }
+        )
+        if len(track_buf) >= 50_000:
+            write_tracks()
 
     def write_trans():
         nonlocal trans_buf
@@ -182,20 +218,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
             for r in chunk:
                 key = f"{station}:{k(r['artist'])}:{k(r['title'])}"
                 ids.append(key)
-                if key not in new_tracks:
-                    gs, how = genres_for(r["artist"], None, r.get("artist_mbid"))
-                    new_tracks[key] = {
-                        "id": key,
-                        "source": station,
-                        "artist": r["artist"],
-                        "title": r["title"],
-                        "album": None,
-                        "year": r.get("release_year"),
-                        "mbid": None,
-                        "isrc": r.get("isrc"),
-                        "genres": gs,
-                        "genre_source": how,
-                    }
+                add_track(station, r, key)
             for i in range(1, len(chunk)):
                 a, b = chunk[i - 1], chunk[i]
                 trans_buf.append(
@@ -233,15 +256,8 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     write_trans()
     con.close()
 
-    print(f"radio: {seq_count:,} sequences, {len(new_tracks):,} distinct tracks", flush=True)
-
-    # new catalogue, in chunks so the dict is not turned into one frame
-    track_parts = []
-    items = list(new_tracks.values())
-    for i in range(0, len(items), 200_000):
-        part = OUT / f"new-tracks-{i // 200_000:04d}.parquet"
-        pl.DataFrame(items[i : i + 200_000], infer_schema_length=None).write_parquet(part)
-        track_parts.append(part)
+    write_tracks()
+    print(f"radio: {seq_count:,} sequences, {len(seen_ids):,} distinct tracks", flush=True)
 
     # keep the sources that are not rebuilt from plays (kexp/deezer)
     gap_list = ", ".join(repr(s) for s in GAP)
