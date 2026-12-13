@@ -42,13 +42,15 @@ CHANNELS = {
     "wrti": "de0b00b0-4f64-4461-a573-86fd4aa6dcc1",  # Temple, Philadelphia; 2016-
     "wemu": "9ba24df4-fff9-4ee9-9d56-0bcf589f68ee",  # Eastern Michigan; 2015-
 }
-# Stations whose logging has artist and title the wrong way round: WEMU puts the
-# performer in `title` and the song in `artist`.
-SWAPPED = {"wemu"}
+# No station needs its fields swapped: WEMU's own shows and PubJazz log normally,
+# and the only inverted feed here is the Jazz 24 relay, which is skipped below
+# (its rows put the performer in `title`, which is why it is skipped rather than
+# merged).
+SWAPPED: set[str] = set()
 # Programmes to ignore per station. WEMU relays Jazz24 overnight and at weekends,
 # and jazz24 is already a station of its own here: keeping the relay would store
 # the same sequences twice under two names.
-SKIP_PROGRAMS = {"wemu": {"Jazz24"}}
+SKIP_PROGRAMS = {"wemu": {"Jazz 24", "Jazz24"}}
 
 
 def _dates(start: str, end: str):
@@ -308,14 +310,21 @@ def build() -> None:
     )
 
 
-def compact() -> None:
+def compact(channels: tuple[str, ...] = ()) -> None:
     conn = cadence_store.connect()
-    if conn.execute("select count(*) from plays").fetchone()[0]:
+    if not channels and conn.execute("select count(*) from plays").fetchone()[0]:
         print("already compacted")
         conn.close()
         return
+    where = "where body != ''"
+    params: tuple = ()
+    if channels:
+        where += f" and channel in ({','.join('?' * len(channels))})"
+        params = channels
     buf = []
-    for code, airdate, body in conn.execute("select channel, airdate, body from days"):
+    for code, airdate, body in conn.execute(
+        f"select channel, airdate, body from days {where}", params
+    ):
         try:
             doc = json.loads(body)
         except ValueError:
@@ -349,7 +358,13 @@ def compact() -> None:
             conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?,?,?,?,?)", buf)
     print("clearing bodies", flush=True)
     with conn:
-        conn.execute("update days set body=''")
+        if channels:
+            conn.execute(
+                f"update days set body='' where channel in ({','.join('?' * len(channels))})",
+                channels,
+            )
+        else:
+            conn.execute("update days set body=''")
     conn.execute("VACUUM")
     conn.close()
     print("done", flush=True)
@@ -371,7 +386,7 @@ def main() -> None:
         )
         asyncio.run(fetch(args.start, args.end, args.concurrency, channels))
     elif args.step == "compact":
-        compact()
+        compact(tuple(c for c in args.stations.split(",") if c))
     else:
         build()
 

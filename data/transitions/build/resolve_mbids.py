@@ -9,11 +9,17 @@ from data.common import config
 OUT = config.DATASET / "tracks_resolved.parquet"
 
 
-def run():
+def run(memory_limit: str = "10GB", threads: int = 2):
+    """Resolve against the MB recording index.
+
+    The lookup is 31M (artist, title) keys, so the budget is a real knob: on a
+    small machine pass something like `--memory-limit 3GB` and let DuckDB spill
+    to `temp_directory` instead of holding the hash table.
+    """
     config.TMP.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
-    con.execute("SET memory_limit='10GB'")
-    con.execute("SET threads=2")
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET threads={threads}")
     con.execute(f"SET temp_directory='{config.TMP / 'duckdb_resolve'}'")
     con.execute(f"""
     CREATE TABLE lookup AS
@@ -56,5 +62,15 @@ def run():
     )
 
 
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Resolve MBIDs from the MB index.")
+    ap.add_argument("--memory-limit", default="10GB")
+    ap.add_argument("--threads", type=int, default=2)
+    args = ap.parse_args()
+    run(args.memory_limit, args.threads)
+
+
 if __name__ == "__main__":
-    run()
+    main()
