@@ -6,12 +6,17 @@ https://huggingface.co/datasets/rxavier/spica-transitions
 This document describes how the intermediate files are produced.
 
 Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
-Radio 1, Radio 2, 1Xtra, Asian Network), **WXYC** (Chapel Hill college radio),
-**ABC Triple J**, **NTS** (DJ shows with offset-timestamped tracklists) and
-**WMBR** (MIT freeform). The Current is not part
-of the dataset: it is a tight rotation (28k distinct tracks over 800k plays, 270
-artists covering half of them) and including it cost 22% on KEXP and 42% on
-Deezer, while adding nothing to KEXP when trained on its own.
+Radio 1, Radio 2), **WXYC** (Chapel Hill college radio), **ABC** (Triple J,
+Double J), **NTS** (DJ shows with offset-timestamped tracklists), **WMBR** (MIT
+freeform), **WFMU** (US freeform) and **Spinitron** community stations (13
+stations, mostly bop/blues/world). BBC 1Xtra and the Asian Network use the same
+route but were rejected on measured yield, as was the rest of the candidate
+list; [`docs/scrape-attempts.md`](docs/scrape-attempts.md) has the evidence.
+
+The Current is not part of the dataset: it is a tight rotation (28k distinct
+tracks over 800k plays, 270 artists covering half of them) and including it cost
+22% on KEXP and 42% on Deezer, while adding nothing to KEXP when trained on its
+own.
 
 ## Repository layout
 
@@ -40,8 +45,10 @@ AcousticBrainz API/data
         -> source/ab/
         -> source/bbc/         ordered programme tracklists (segments.json)
         -> source/wmbr/        freeform show playlists (TrackBlaster HTML)
+        -> source/wfmu/        freeform show playlists (archive timestamps)
+        -> source/spinitron/   community station logs (bop, blues, world)
         -> output/             assembled: source-keyed tracks, years, MBIDs
-        -> output/features/    joined with both AB levels; plays collapsed to recordings
+        -> output/features/    joined with lowlevel features; plays collapsed to recordings
         -> output/context/     context/positive rows, split 70/20/10
 ```
 
@@ -150,11 +157,13 @@ catalogue from this tree produces `ll_*` only.
 ### `source/bbc/plays.parquet`
 
 - Producer: `sources.bbc fetch` then `sources.bbc build`
-- Input: daily schedules for 6 Music / Radio 1 / Radio 2 / 1Xtra / Asian Network
-  -> programme pids -> `/programmes/<pid>/segments.json`
-- Output: 4,054,847 music segments over 155,435 programmes, 2010-2022 for the
-  original three stations (bbc6 1,318,257 · bbc1 1,576,532 · bbc2 1,160,058);
-  1Xtra and Asian Network use the same route, and the fetch defaults stop at 2022
+- Input: daily schedules for 6 Music / Radio 1 / Radio 2 -> programme pids ->
+  `/programmes/<pid>/segments.json`
+- Output: 4,054,847 music segments over 155,435 programmes, 2010-2022
+  (bbc6 1,318,257 · bbc1 1,576,532 · bbc2 1,160,058)
+- 1Xtra and Asian Network share the route and their pids are kept in the module,
+  but they are no longer defaults: measured yield 1.27 and 0.00 usable
+  transitions per 100 plays
 - Ordered by `version_offset` (seconds into the broadcast); `duration` and
   `gap_next` are kept, because a large gap means an unlisted track played between
 - Cached verbatim in `bbc/bbc.sqlite` (schedules by date, segments by pid)
@@ -164,13 +173,60 @@ catalogue from this tree produces `ll_*` only.
 - Producer: `sources.wmbr fetch` then `sources.wmbr build`
 - Input: `track-blaster.com/wmbr/` index (100 playlists per page, 613 pages
   advertised, 1984 -> present) and one HTML page per show episode
-- Output: one show episode per sequence; rows are already in play order
+- Output: 60,363 playlists, 1,267,413 plays over 1984–2026
+- One show episode per sequence; rows are already in play order
 - From roughly 2000 each row carries an absolute `fulltime`, so `gap_next` is
   the interval between consecutive *starts*; older shows have no timestamps and
   get gap 0, preserving the order
 - `Misc` tags are kept: `BED` rows (track under DJ talk) are dropped, the WXYC
   `entry_type` equivalent. No ISRC or MBID; resolution is the artist/title join
 - Cached verbatim in `wmbr/wmbr.sqlite` (index pages, playlists)
+
+### `source/wfmu/plays.parquet`
+
+- Producer: `sources.wfmu fetch` then `sources.wfmu build`
+- Input: server-rendered pages: `/playlists` (program aliases),
+  `/playlists/<ALIAS><YEAR>` (that year's show ids) and `/playlists/shows/<id>`
+  (the songs table). Covers WFMU and its three streams (Give the Drummer Radio,
+  Sheena's Jungle Room, Rock'n'Soul Ichiban)
+- Output: 888,968 plays over 19,986 shows, 2009–2026
+- Each row carries an **approximate offset into the archive MP3**, so `gap_next`
+  is start-to-start on a real clock and dead air between tracks is cut by the
+  assembled window, [0, 900] s. A show with no archive MP3 has no offsets: its
+  rows keep document order with gap 0, like WMBR before 2000
+- `Music behind DJ: <artist>` beds are dropped, as are rows with no artist or
+  title
+- No ISRC or MBID; resolution is the artist/title join
+- Show pages are parsed at fetch time and not cached (~330 KB each, and the
+  archive is a few hundred thousand shows)
+
+### `source/spinitron/plays.parquet`
+
+- Producer: `sources.spinitron fetch` then `sources.spinitron build`
+- Input: `spinitron.com/<STATION>/calendar-feed` (JSON, <=45-day windows) and one
+  server-rendered page per airing at `/<STATION>/pl/<id>`
+- Stations are chosen by repertoire, not by platform. Bop/blues/world catalogues
+  land in AcousticBrainz; modern urban ones do not. The ingested set is 13
+  stations: WQSV, WEVL, KUAA, KBEM, KCSM, KKUP, KPOO, KSVR, KTUH, KUYI, KZUM,
+  WDCB, WZRD. The CLI defaults to the three with the best measured yield (WQSV
+  hard bop, WEVL blues/roots, KUAA world); `--all-stations` sweeps the directory
+- Output: 7,671,207 plays over 291,997 airings, 2013-2026, in 13 stations
+- One airing per sequence, spins in document order. `gap_next` is start-to-start
+  on a minute clock, so the assembled run window is [0, 600] s
+- The feed carries the airing start with a UTC offset, so no timezone table is
+  needed; a show that crosses midnight is rolled forward by clock order
+- No duration, ISRC or MBID. `category` is set by only some stations; it is kept
+  in SQLite but never relied on
+- Most stations log through ACRCloud, which fingerprints the broadcast: talk and
+  station IDs never appear, but an unrecognised record is silently absent, so two
+  logged rows can hide a track between them
+- Cached verbatim in `spinitron/spinitron.sqlite` (feeds, pages), compacted to
+  the parsed plays
+
+Measured yield (two independent months of 2024, strict adjacency): WQSV **10.7
+usable transitions per 100 plays**, WEVL 6.6, KUAA 6.0. Hip-hop/R&B stations run
+at 0.6-0.9 and are not worth ingesting. The full table is in
+[`docs/scrape-attempts.md`](docs/scrape-attempts.md).
 
 ### `source/wxyc/plays.parquet`
 
@@ -183,8 +239,13 @@ catalogue from this tree produces `ll_*` only.
 ### `source/abc/plays.parquet`
 
 - Producer: `sources.abc fetch` then `sources.abc build`
-- Input: `music.abcradio.net.au/api/v1/plays/search.json`, paged 100 at a time
-- Output: 885,236 plays over 3,154 days, 2014–2022
+- Input: `music.abcradio.net.au/api/v1/plays/search.json`, paged 100 at a time,
+  `station=triplej|doublej` (the parser is station-agnostic; airdate is keyed
+  per station in the cache)
+- Output: 2,463,757 plays over 2014–2026 — Triple J 885,236 (2014-2022) and
+  Double J 1,578,521 (2014-2026, still publishing)
+- Double J ran at 4.18 usable transitions per 100 plays against Triple J's 2.35,
+  because it is an adult-alternative catalogue rather than a new-music rotation
 - Ordered by `played_time`; no programme grouping, so a day is the unit and the
   merge splits it where the silence between tracks exceeds two minutes
 - Titles are dedecorated: `Song [Ft. Someone]` keeps its recording identity
@@ -228,7 +289,7 @@ catalogue from this tree produces `ll_*` only.
 ### `output/features/tracks.parquet`
 
 - Producer: `dataset.build_features`
-- Input: assembled tracks/transitions, AB high-level and AB lowlevel
+- Input: assembled tracks/transitions and the AB lowlevel table
 - Output: **403,219 recordings** (KEXP 161,074 · NTS 76,474 · WXYC 73,379 ·
   6 Music 33,784 · Radio 1 18,884 · Deezer 13,636 · ABC 13,076 · Radio 2
   12,912), 606 columns
@@ -308,7 +369,7 @@ uv run --project data python -m data.transitions.build.recover_source_years   # 
 still runs on a machine without the sources):
 
 ```sh
-uv run --project data python -m data.transitions.build.merge_radio         # bbc/ + wxyc/ plays -> output/
+uv run --project data python -m data.transitions.build.merge_radio         # every radio source -> output/
 uv run --project data python -m data.transitions.build.resolve_mbids       # -> output/tracks_resolved.parquet
 cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
 uv run --project data python -m data.transitions.build.fill_years
