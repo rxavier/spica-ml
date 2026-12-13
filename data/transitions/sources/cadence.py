@@ -24,7 +24,6 @@ import json
 import time
 
 import httpx
-import polars as pl
 
 from data.common import config
 
@@ -46,6 +45,7 @@ def _dates(start: str, end: str):
     d, stop = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     while d <= stop:
         yield d
+        d += dt.timedelta(days=1)
 
 
 async def _get(client: httpx.AsyncClient, url: str) -> str | None:
@@ -180,6 +180,8 @@ def _episode_rows(code: str, airdate: str, episode: dict) -> list[dict]:
 
 
 def _write(rows: list[dict]) -> None:
+    import polars as pl
+
     out = config.CADENCE_DIR / "plays.parquet"
     if not rows:
         print("no plays cached yet")
@@ -192,6 +194,8 @@ def _write(rows: list[dict]) -> None:
 
 
 def build() -> None:
+    import polars as pl
+
     conn = cadence_store.connect()
     if conn.execute("select count(*) from plays").fetchone()[0]:
         keys = ("station", "airdate", "pid", "programme", "position", "offset", "duration",
