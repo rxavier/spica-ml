@@ -274,6 +274,10 @@ def build() -> None:
     )
     print(pl.read_parquet(out, columns=["airdate", "pid", "artist", "title"]).head(5))
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def compact() -> None:
     """Move the tracklists out of the cached pages into `plays`, then reclaim."""
@@ -334,6 +338,10 @@ def _write(rows: list[dict]) -> None:
     df = pl.DataFrame(rows, infer_schema_length=None)
     print(f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} programmes", flush=True)
     df.sort(["station", "airdate", "pid", "position"]).write_parquet(out)
+
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
 
 
 def main() -> None:

@@ -365,6 +365,10 @@ def build() -> None:
         flush=True,
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def compact(channels: tuple[str, ...] = ()) -> None:
     conn = cadence_store.connect()

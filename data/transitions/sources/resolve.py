@@ -152,6 +152,22 @@ def fetch_ab(path, concurrency: int = 8) -> int:
     return len(mbids)
 
 
+def finalize(path, memory_limit: str = "3GB", threads: int = 2, concurrency: int = 8) -> dict:
+    """Resolve a freshly built source parquet and fetch its AB delta.
+
+    Called at the end of every source's build(), so the `mbid` column and the
+    AcousticBrainz payloads are always in step with the plays just written.
+    """
+    stats = resolve(path, memory_limit, threads)
+    fetch_ab(path, concurrency)
+    print(
+        f"resolved {path}: {stats['rows']:,} rows, {stats['keys']:,} keys, "
+        f"passes {stats['passes']}",
+        flush=True,
+    )
+    return stats
+
+
 def main() -> None:
     import argparse
 

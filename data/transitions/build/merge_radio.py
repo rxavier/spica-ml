@@ -3,8 +3,10 @@
 `build_dataset` reads the KEXP SQLite and the Deezer export, and those sources
 were deleted once the dataset was assembled, so radio joins at this stage
 instead: the assembled tracks and transitions are read back, the radio rows are
-appended, and the downstream stages (resolve_mbids -> fill_years ->
-build_features) run as usual.
+appended, and the downstream stages (fill_years -> build_features) run as usual.
+Each source's plays already carry their resolved `mbid` — resolution happens in
+the source builds (see `data/transitions/sources/resolve.py`) — so this stage
+only carries it through.
 
 A programme is already a human sequence, but only adjacent plays with a small gap
 are genuinely consecutive, so a run breaks wherever the gap is missing or outside

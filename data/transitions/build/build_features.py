@@ -129,7 +129,7 @@ def run(memory_limit: str = "2GB", threads: int = 2):
               SELECT *, row_number() OVER (
                 PARTITION BY id ORDER BY (mbid IS NULL), year DESC NULLS LAST
               ) AS rn
-              FROM read_parquet('{SRC / 'tracks.parquet'}')
+              FROM read_parquet('{SRC / "tracks.parquet"}')
             ) WHERE rn = 1"""
     )
     con.execute(f"CREATE TEMP TABLE ll AS SELECT DISTINCT mbid FROM read_parquet('{LL}')")

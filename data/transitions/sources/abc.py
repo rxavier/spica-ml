@@ -282,6 +282,10 @@ def _write(parts: list) -> None:
         flush=True,
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def compact() -> None:
     """Replace the raw bodies with the parsed plays, then reclaim the space.

@@ -289,6 +289,10 @@ def build() -> None:
         flush=True,
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def _write(rows: list[dict]) -> None:
     out = config.WMBR_DIR / "plays.parquet"

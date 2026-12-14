@@ -169,6 +169,10 @@ def build() -> None:
         flush=True,
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def main() -> None:
     import argparse

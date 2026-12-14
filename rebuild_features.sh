@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# Rebuild the feature/context tables from the assembled source output.
+# Rebuild the assembled + feature/context tables from the source parquets.
 #
-# Starts at data/data/output/tracks.parquet (the merged, MBID-unresolved
-# catalogue) and data/data/output/transitions.parquet. Everything before that
-# is source ingestion + merge_radio, which needs the per-source caches.
+# Each source's plays.parquet already carries its resolved `mbid`: resolution
+# and the AcousticBrainz delta fetch happen in the source builds
+# (data/transitions/sources/resolve.py), so there is no resolution stage here.
 #
-# Stages, in this order -- fill_years must come between the cp and the build,
-# or every track loses its MusicBrainz year:
+# Starts from the per-source plays.parquet files plus the kept assembled tables
+# (KEXP, Deezer: output/tracks.parquet and output/transitions.parquet).
 #
-#   resolve_mbids -> cp tracks_resolved.parquet tracks.parquet
-#                 -> fill_years -> build_features -> context_features
+# Stages, in this order -- fill_years must come after merge_radio and before
+# build_features, or tracks lose their MusicBrainz year:
 #
-# resolve_mbids is the memory-heavy stage (41M-row MusicBrainz index): run it
-# on a machine with headroom, or under a cgroup cap. The rest are small.
+#   merge_radio -> fill_years -> build_features -> context_features
 #
-#   ./rebuild_features.sh                 # all stages
-#   SKIP_RESOLVE=1 ./rebuild_features.sh  # reuse tracks_resolved.parquet
+# Run on a machine with headroom (the desktop): build_features peaks ~11 GB.
+#
 #   PYTHON=/path/to/python ./rebuild_features.sh
 #
 # Without PYTHON it uses ./.venv/bin/python if present, else
@@ -23,8 +22,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-# Interpreter: an explicit PYTHON, else a local venv, else the data project's
-# uv environment (the documented invocation).
 if [ -n "${PYTHON:-}" ]; then
   py() { "$PYTHON" "$@"; }
 elif [ -x .venv/bin/python ]; then
@@ -33,25 +30,17 @@ else
   py() { uv run --project data python "$@"; }
 fi
 
-OUT=data/data/output
-
 step() { printf '\n=== %s\n' "$*"; }
 
-if [ "${SKIP_RESOLVE:-0}" != "1" ]; then
-  step "resolve_mbids (heavy)"
-  py -m data.transitions.build.resolve_mbids
-  step "cp tracks_resolved.parquet -> tracks.parquet"
-  cp "$OUT/tracks_resolved.parquet" "$OUT/tracks.parquet"
-else
-  step "skipping resolve_mbids; using the existing $OUT/tracks_resolved.parquet"
-  cp "$OUT/tracks_resolved.parquet" "$OUT/tracks.parquet"
-fi
+step "merge_radio (rebuilt radio sources + kept kexp/deezer)"
+py -m data.transitions.build.merge_radio
 
 step "fill_years (MusicBrainz year wins, source year is the fallback)"
 py -m data.transitions.build.fill_years
 
 step "build_features (lowlevel gate, 527 ll_ + 133 vector means)"
-py -m data.transitions.build.build_features
+py -m data.transitions.build.build_features \
+  --memory-limit "${DUCKDB_MEMORY:-10GB}" --threads "${DUCKDB_THREADS:-4}"
 
 step "context_features (ids and metadata only)"
 py -m data.transitions.build.context_features

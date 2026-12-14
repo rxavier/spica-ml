@@ -239,6 +239,10 @@ def _write(rows: list[dict]) -> None:
         f"and {df['airdate'].n_unique():,} days"
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def main() -> None:
     import argparse

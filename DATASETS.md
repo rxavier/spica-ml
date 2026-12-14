@@ -8,10 +8,13 @@ This document describes how the intermediate files are produced.
 Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
 Radio 1, Radio 2), **WXYC** (Chapel Hill college radio), **ABC** (Triple J,
 Double J), **NTS** (DJ shows with offset-timestamped tracklists), **WMBR** (MIT
-freeform), **WFMU** (US freeform) and **Spinitron** community stations (13
-stations, mostly bop/blues/world). BBC 1Xtra and the Asian Network use the same
-route but were rejected on measured yield, as was the rest of the candidate
-list; [`docs/scrape-attempts.md`](docs/scrape-attempts.md) has the evidence.
+freeform), **WFMU** (US freeform), **KSDS** (jazz/blues), **BFFM**, the Swiss
+public stations **SRF 1 / SRF 3 / SRF Virus**, 13 **NPR Cadence** stations
+(WBGO, Jazz24, KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT, WEAA, KPR, WDET, The
+North 103.3) and 13 **Spinitron** community stations (mostly bop/blues/world).
+BBC 1Xtra and the Asian Network use the same route but were rejected on measured
+yield, as was the rest of the candidate list;
+[`docs/scrape-attempts.md`](docs/scrape-attempts.md) has the evidence.
 
 The Current is not part of the dataset: it is a tight rotation (28k distinct
 tracks over 800k plays, 270 artists covering half of them) and including it cost
@@ -47,18 +50,21 @@ AcousticBrainz API/data
         -> source/wmbr/        freeform show playlists (TrackBlaster HTML)
         -> source/wfmu/        freeform show playlists (archive timestamps)
         -> source/spinitron/   community station logs (bop, blues, world)
+        -> source/<name>/plays.parquet  built plays, each carrying its resolved mbid
+           (sources.resolve resolves distinct keys and fetches the AB delta)
         -> output/             assembled: source-keyed tracks, years, MBIDs
         -> output/features/    joined with lowlevel features; plays collapsed to recordings
         -> output/context/     context/positive rows, split 70/20/10
 ```
 
 The stages are one tree rather than separate directories, because each is the
-previous one joined with more data:
+previous one joined with more data. `output/tracks.parquet` is the previous
+assembled table (KEXP and Deezer are kept from it; every radio station is
+dropped and rebuilt from its `source/<name>/plays.parquet`).
 
 | path | one row per | contents |
 |---|---|---|
-| `output/tracks.parquet` | track | source-keyed metadata, MB year, genres |
-| `output/tracks_unresolved.parquet` | track | failed MBID resolution — the join worklist |
+| `output/tracks.parquet` | track | source-keyed metadata, MB year, genres, mbid |
 | `output/transitions.parquet` | adjacent pair | sequence membership, no split |
 | `output/features/tracks.parquet` | recording | the above, plus 527 lowlevel dims and 133 vector means |
 | `output/features/transitions.parquet` | adjacent pair | sequences broken at missing features, split assigned |
@@ -242,8 +248,8 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - Input: `music.abcradio.net.au/api/v1/plays/search.json`, paged 100 at a time,
   `station=triplej|doublej` (the parser is station-agnostic; airdate is keyed
   per station in the cache)
-- Output: 2,463,757 plays over 2014–2026 — Triple J 885,236 (2014-2022) and
-  Double J 1,578,521 (2014-2026, still publishing)
+- Output: 2,922,231 plays over 2014–2026 — Triple J 1,343,710 (2014-2026, still
+  publishing) and Double J 1,578,521 (2014-2026, still publishing)
 - Double J ran at 4.18 usable transitions per 100 plays against Triple J's 2.35,
   because it is an adult-alternative catalogue rather than a new-music rotation
 - Ordered by `played_time`; no programme grouping, so a day is the unit and the
@@ -275,18 +281,19 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
   column misleading.
 - `build_dataset` writes 5,370,615 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6
   Music 702,038 · Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC
-  345,155); `merge_radio` drops every radio source and rebuilds it from plays,
-  which takes the assembled table to **18,313,055** transitions over 2,513,699
-  sequences from 28 sources
+  345,155); `merge_radio` drops every radio source and rebuilds it from the
+  per-source plays (which already carry their resolved `mbid`), keeping KEXP and
+  Deezer — the current assembled table is **26,642,426** transitions over
+  **3,018,806** sequences from 42 sources
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
 - `build_dataset` writes 2,851,037 source-keyed tracks (KEXP 1,742,145 · WXYC
   441,742 · BBC 6 Music 239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer
-  59,558 · ABC 59,807); after `merge_radio` the table is **7,230,627** tracks
+  59,558 · ABC 59,807); after `merge_radio` the table is **8,640,380** tracks
+  (42 sources), each carrying the `mbid` its source resolved
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
-- `tracks_unresolved.parquet` holds the tracks whose MBID could not be resolved
 
 ## Feature dataset
 
@@ -294,16 +301,16 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions and the AB lowlevel table
-- Output: **796,937 recordings** over 490,972 MusicBrainz recordings (KEXP
-  161,985 · WMBR 99,922 · NTS 76,719 · WXYC 73,775 · KTUH 41,381 · 6 Music
-  34,099 · KKUP 33,323 · KZUM 28,842 · WFMU 23,619 · WEVL 22,757 · KUAA 22,513 ·
-  … 28 sources in total), 668 columns
+- Output: **1,091,481 recordings** over 42 sources (KEXP 164,978 · WMBR
+  101,668 · NTS 86,707 · WXYC 75,483 · BFFM 57,440 · KTUH 43,925 · thenorth
+  41,118 · 6 Music 38,289 · KKUP 35,854 · KSDS 34,467 · … 42 sources in total),
+  668 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
   over many rows until MBID resolution gave it an identity. Those rows are
   indistinguishable to a ranker (same MBID means the same feature vector), so
-  they are collapsed here: 1,103,318 play rows become 796,937 recordings.
+  they are collapsed here: 1,440,440 play rows become 1,091,481 recordings.
   Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
@@ -324,9 +331,8 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 18,313,055 assembled transitions become **1,561,937** — the
-  radio sources run at 5.3 usable transitions per 100 plays overall, against 11.4
-  for the AcousticBrainz-covered sources that made up the first release
+  are dropped, so 26,642,426 assembled transitions become **2,318,026** — the
+  radio sources run at 8.7 usable transitions per 100 assembled plays overall
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -345,73 +351,58 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
   lacking artist or title drops the row
 - `pos_year` and the entries of `ctx_year` are null only when neither the
   earliest official MusicBrainz year nor a source-reported release year exists —
-  3.0% of training rows, concentrated in the stations that report no release
-  metadata at all. A missing year never breaks the sequence: it is a metadata
-  gap, not evidence about adjacency
+  3.9% of training rows. A missing year never breaks the sequence: it is a
+  metadata gap, not evidence about adjacency
 
 | split | rows |
 |---|---:|
-| train | 1,094,969 |
-| val | 312,632 |
-| test | 154,336 |
+| train | 1,624,446 |
+| val | 464,106 |
+| test | 229,474 |
 
 ## Rebuild
 
 There are two entry points, because the first stage needs data that is not
 shipped with the code.
 
-**From the sources** (needs the KEXP database and the Deezer tables under
-`data/data/` — both were deleted after the 2026 build, so in practice only the
-BBC step below is re-runnable from scratch):
+**From the resolved source parquets** (the normal path):
 
 ```sh
-uv run --project data python -m data.transitions.build.build_dataset
-uv run --project data python -m data.transitions.build.resolve_mbids
-cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
+uv run --project data python -m data.transitions.build.merge_radio         # radio sources + kept kexp/deezer -> output/
 uv run --project data python -m data.transitions.build.fill_years
-uv run --project data python -m data.transitions.build.recover_source_years   # refill years the old build dropped
-```
-
-**From the assembled dataset** (only `output/transitions.parquet`,
-`output/tracks.parquet` and the AB parquets are required — this is the part that
-still runs on a machine without the sources):
-
-```sh
-uv run --project data python -m data.transitions.build.merge_radio         # every radio source -> output/
-uv run --project data python -m data.transitions.build.resolve_mbids       # -> output/tracks_resolved.parquet
-cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
-uv run --project data python -m data.transitions.build.fill_years
-uv run --project data python -m data.transitions.build.recover_source_years   # refill years the old build dropped
 uv run --project data python -m data.transitions.build.build_features      # output/ -> output/features/
 uv run --project data python -m data.transitions.build.context_features    # -> output/context/
 ```
 
-`merge_bbc` is separate because `build_dataset` reads the KEXP SQLite and the
-Deezer export, and both are gone; it appends BBC to the assembled tables instead.
-A programming run breaks wherever `gap_next` is missing or outside [-2, 120]s.
+Each source's build calls `sources.resolve.finalize`, so `plays.parquet`
+already carries `mbid`; `resolve_mbids` (the old merge-stage join) is gone.
+`merge_radio` drops the radio stations from the previous `output/tracks.parquet`
+and rebuilds them from the per-source plays; KEXP and Deezer are kept from the
+previous assembled tables. A programming run breaks wherever `gap_next` is
+missing or outside the station's window.
 
 ### `rebuild_features.sh`
 
-The five stages above are also wrapped in one script, in the order they must run:
+The stages above are also wrapped in one script, in the order they must run:
 
 ```sh
-./rebuild_features.sh                  # all stages
-SKIP_RESOLVE=1 ./rebuild_features.sh   # reuse an existing tracks_resolved.parquet
+./rebuild_features.sh
 PYTHON=/path/to/python ./rebuild_features.sh
 ```
 
-`fill_years` sits between the `cp` and `build_features`; skipping it costs most of
-the catalogue its year, because the resolved table only carries source-reported
-years. `recover_source_years` is **not** part of the chain: it only repaired years
-the old `fill_years` had discarded, and recovers nothing from a clean rebuild.
+`fill_years` sits between `merge_radio` and `build_features`; skipping it costs
+most of the catalogue its year, because the assembled table only carries
+source-reported years. `build_features` peaks ~11 GB on the desktop (10 GB
+DuckDB budget); the rest are small.
 
 Fingerprint of the current build — compare after a rebuild:
 
 | | |
 |---|---:|
-| catalogue (`output/features/tracks.parquet`) | 796,937 rows x 668 columns (527 `ll_`, 133 vectors) |
-| catalogue rows with a year | 771,288 |
-| context rows | 1,561,937 (train 1,094,969 / val 312,632 / test 154,336) |
+| catalogue (`output/features/tracks.parquet`) | 1,091,481 rows x 668 columns (527 `ll_`, 133 vectors) |
+| catalogue rows with a year | 1,050,758 |
+| feature transitions | 2,318,026 |
+| context rows | 2,318,026 (train 1,624,446 / val 464,106 / test 229,474) |
 
 Canonical copies on the server: `data/data/output/{features,context}` for the
 tables, and the training arrays at `$SPICA_PREP`

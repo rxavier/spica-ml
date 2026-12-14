@@ -467,6 +467,10 @@ def build(keep_generic: bool = False) -> None:
         flush=True,
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def compact() -> None:
     conn = spinitron_store.connect()

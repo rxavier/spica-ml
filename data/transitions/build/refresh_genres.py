@@ -2,10 +2,10 @@
 
 `merge_bbc` assigns genres at merge time, when all it has is the segment's
 *artist* MusicBrainz id — so every BBC track sits at the artist tier, and KEXP
-tracks that arrived without a recording id do too. After `resolve_mbids` the
-recording id exists, and recording tags take precedence over artist tags.
+tracks that arrived without a recording id do too. Once the recording id is
+known the recording tags take precedence over artist tags.
 
-Run after resolve_mbids, before fill_years.
+Run after the sources are resolved, before fill_years.
 """
 
 from __future__ import annotations

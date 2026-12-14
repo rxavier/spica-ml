@@ -244,6 +244,10 @@ def build() -> None:
         f"{df['pid'].n_unique():,} episodes, {df['airdate'].n_unique():,} days"
     )
 
+    from data.transitions.sources.resolve import finalize
+
+    finalize(out)
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
