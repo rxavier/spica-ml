@@ -68,9 +68,15 @@ def attach_lowlevel(con, src, path) -> int:
             f"{LL} has {len(names)} lowlevel columns, config expects {config.LOWLEVEL_DIM}"
         )
     cols = ", ".join(f'll."{n}" AS ll_{n}' for n in names)
+    # Narrow the right side to the MBIDs the catalogue actually has before the
+    # join: the AB table is bigger than the corpus, and the 527-column hash
+    # table is what sets the memory floor here.
     con.execute(
         f"""COPY (SELECT t.*, {cols} FROM read_parquet('{src}') t
-                LEFT JOIN read_parquet('{LL}') ll USING (mbid))
+                LEFT JOIN (
+                    SELECT ll.* FROM read_parquet('{LL}') ll
+                    SEMI JOIN (SELECT DISTINCT mbid FROM read_parquet('{src}')) w USING (mbid)
+                ) ll USING (mbid))
             TO '{path}' (FORMAT PARQUET)"""
     )
     return con.execute(
@@ -88,7 +94,10 @@ def attach_vectors(con, src, path) -> int:
     cols = ", ".join(f'v."{n}"' for n in VECTOR_NAMES)
     con.execute(
         f"""COPY (SELECT t.*, {cols} FROM read_parquet('{src}') t
-                LEFT JOIN read_parquet('{VEC}') v USING (mbid))
+                LEFT JOIN (
+                    SELECT v.* FROM read_parquet('{VEC}') v
+                    SEMI JOIN (SELECT DISTINCT mbid FROM read_parquet('{src}')) w USING (mbid)
+                ) v USING (mbid))
             TO '{path}' (FORMAT PARQUET)"""
     )
     return con.execute(
