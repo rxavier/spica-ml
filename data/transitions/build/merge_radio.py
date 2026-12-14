@@ -52,6 +52,28 @@ GAP = {
     "wyep": (-2, 120),
     "wrti": (-2, 120),
     "wemu": (-2, 120),
+    # the twelve channels found by the homepage sweep (Cadence, so silence-based);
+    # a station missing from GAP is kept from the previous build *and* re-added
+    # from its plays, which duplicates it on every merge
+    "wshu": (-2, 120),
+    "wcrb": (-2, 120),
+    "wmht": (-2, 120),
+    "krcb": (-2, 120),
+    "wqcs": (-2, 120),
+    "wwfm": (-2, 120),
+    "wwfm2": (-2, 120),
+    "ksut": (-2, 120),
+    "wosu": (-2, 120),
+    "weaa": (-2, 120),
+    "kpr": (-2, 120),
+    "wdet": (-2, 120),
+    "kpbs": (-2, 120),
+    "wuft": (-2, 120),
+    "wysu": (-2, 120),
+    "wysu2": (-2, 120),
+    "wrti2": (-2, 120),
+    "kbia": (-2, 120),
+    "kbia2": (-2, 120),
     # bff.fm and SRF publish start times only, so these are start-to-start.
     "bffm": (0, 900),
     "srf3": (0, 900),
