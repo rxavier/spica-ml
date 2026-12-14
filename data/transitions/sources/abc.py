@@ -32,7 +32,18 @@ API = "https://music.abcradio.net.au/api/v1/plays/search.json"
 # historical "abc" name so existing rows and splits stay comparable.
 STATIONS = {"triplej": "abc", "doublej": "abcdoublej"}
 PAGE = 100
+# The API normally answers a page in under a second, but a share of requests
+# stall and then dribble the body at ~17 KB/s. A page that has not finished
+# within this budget is abandoned and retried: retries usually land on a fast
+# answer, while waiting on the slow one costs 2 minutes.
+PAGE_BUDGET = 4.0
+PAGE_ATTEMPTS = 12
 CONCURRENCY = 8  # a day is ~3 MB of JSON; 64 in flight OOMs
+
+
+class PageFailed(Exception):
+    """A page could not be read; the day must not be cached half-read."""
+
 
 FEATURE = re.compile(r"\s*\[(?:ft|feat|featuring)\b[^\]]*\]", re.I)
 
@@ -63,19 +74,25 @@ def _page(client, day: dt.date, offset: int, slug: str):
         "limit": PAGE,
         "offset": offset,
     }
-    for attempt in range(4):
+    for attempt in range(PAGE_ATTEMPTS):
+        t0 = time.monotonic()
         try:
-            r = client.get(API, params=params)
-            if r.status_code == 429 or r.status_code >= 500:
-                time.sleep(min(30, 2**attempt))
-                continue
-            r.raise_for_status()
-            return r.json()
+            with client.stream("GET", API, params=params) as r:
+                if r.status_code == 429 or r.status_code >= 500:
+                    time.sleep(min(30, 2**attempt))
+                    continue
+                r.raise_for_status()
+                buf = bytearray()
+                for chunk in r.iter_bytes():
+                    buf += chunk
+                    if time.monotonic() - t0 > PAGE_BUDGET:
+                        raise TimeoutError("slow page")
+                return json.loads(buf)
         except Exception:
-            if attempt == 3:
-                return {}
-            time.sleep(min(30, 2**attempt))
-    return {}
+            if attempt == PAGE_ATTEMPTS - 1:
+                raise PageFailed(f"{slug} {day} offset={offset}") from None
+            time.sleep(0.2)
+    raise PageFailed(f"{slug} {day} offset={offset}")
 
 
 def _fetch_day(client, day: dt.date, slug: str) -> list[dict]:
@@ -101,17 +118,22 @@ def fetch(start: str, end: str, stations: list[str] | None = None, concurrency: 
     print(f"days to fetch: {len(todo):,} (cached: {len(done):,})", flush=True)
 
     limits = httpx.Limits(max_connections=concurrency * 2, max_keepalive_connections=concurrency)
-    with httpx.Client(headers={"User-Agent": UA}, timeout=60, limits=limits) as client:
+    timeout = httpx.Timeout(30, connect=10, read=5, write=10, pool=10)
+    with httpx.Client(headers={"User-Agent": UA}, timeout=timeout, limits=limits) as client:
 
         def one(item):
             slug, day = item
-            items = _fetch_day(client, day, slug)
+            try:
+                items = _fetch_day(client, day, slug)
+            except PageFailed:
+                return slug, day, ""
             return slug, day, (json.dumps(items) if items else "")
 
         # Submit in batches: a Future keeps its result alive, and one day's JSON is
-        # a few MB, so holding a future per day would pin the whole archive.
-        BATCH = 200
-        done_n = 0
+        # a few MB, so holding a future per day would pin the whole archive. 200 in
+        # flight pinned ~500 MB and an OOM killed the first backfill at day 100.
+        BATCH = concurrency * 3
+        done_n = failed_n = 0
         for start_i in range(0, len(todo), BATCH):
             chunk = todo[start_i : start_i + BATCH]
             with ThreadPoolExecutor(concurrency) as pool:
@@ -124,12 +146,17 @@ def fetch(start: str, end: str, stations: list[str] | None = None, concurrency: 
                                 "insert or replace into days values (?,?,?,?)",
                                 (slug, day.isoformat(), int(time.time()), body),
                             )
+                    else:
+                        failed_n += 1
                     done_n += 1
                     if done_n % 100 == 0:
-                        print(f"  days {done_n:,}/{len(todo):,}", flush=True)
+                        print(
+                            f"  days {done_n:,}/{len(todo):,} (empty/failed {failed_n:,})",
+                            flush=True,
+                        )
             del futures
     conn.close()
-    print("done", flush=True)
+    print(f"done (empty/failed {failed_n:,})", flush=True)
 
 
 def _parsed(items: list[dict]) -> list[dict]:
@@ -257,24 +284,48 @@ def _write(parts: list) -> None:
 
 
 def compact() -> None:
-    """Replace the raw bodies with the parsed plays, then reclaim the space."""
+    """Replace the raw bodies with the parsed plays, then reclaim the space.
+
+    Streams one day at a time: the uncompacted bodies are ~30 GB, so a
+    `fetchall()` of them is an OOM (it would also need that much RAM).
+    """
     conn = abc_store.connect()
-    days = conn.execute("select station, airdate, body from days where body != ''").fetchall()
-    print(f"days to compact: {len(days):,}", flush=True)
-    for i, (slug, airdate, body) in enumerate(days, 1):
-        try:
-            items = json.loads(body)
-        except json.JSONDecodeError:
-            continue
-        rows = [
-            (slug, airdate, pos, p["offset"], p["artist"], p["title"], p["duration"], p["year"])
-            for pos, p in enumerate(_parsed(items))
-        ]
+    keys = conn.execute(
+        "select station, airdate from days where body != '' order by station, airdate"
+    ).fetchall()
+    print(f"days to compact: {len(keys):,}", flush=True)
+    BATCH = 25
+    for b0 in range(0, len(keys), BATCH):
+        chunk = keys[b0 : b0 + BATCH]
         with conn:
-            conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?)", rows)
-            conn.execute("update days set body='' where station=? and airdate=?", (slug, airdate))
-        if i % 200 == 0:
-            print(f"  {i:,}/{len(days):,}", flush=True)
+            for slug, airdate in chunk:
+                row = conn.execute(
+                    "select body from days where station=? and airdate=?", (slug, airdate)
+                ).fetchone()
+                if not row or not row[0]:
+                    continue
+                try:
+                    items = json.loads(row[0])
+                except json.JSONDecodeError:
+                    continue
+                rows = [
+                    (
+                        slug,
+                        airdate,
+                        pos,
+                        p["offset"],
+                        p["artist"],
+                        p["title"],
+                        p["duration"],
+                        p["year"],
+                    )
+                    for pos, p in enumerate(_parsed(items))
+                ]
+                conn.executemany("insert or replace into plays values (?,?,?,?,?,?,?,?)", rows)
+                conn.execute(
+                    "update days set body='' where station=? and airdate=?", (slug, airdate)
+                )
+        print(f"  {min(b0 + BATCH, len(keys)):,}/{len(keys):,}", flush=True)
     print("vacuuming", flush=True)
     conn.execute("VACUUM")
     conn.close()
