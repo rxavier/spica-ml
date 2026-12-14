@@ -67,6 +67,7 @@ GAP = {
     "weaa": (-2, 120),
     "kpr": (-2, 120),
     "wdet": (-2, 120),
+    "thenorth": (-2, 120),
     "kpbs": (-2, 120),
     "wuft": (-2, 120),
     "wysu": (-2, 120),
@@ -197,9 +198,14 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
             "union_by_name=true)"
         ).fetchall()
     }
-    unknown = sorted(stations - set(GAP))
+    unknown = sorted(stations - set(GAP) - set(EXCLUDED))
     if unknown:
-        print(f"warning: no gap window for {', '.join(unknown)}; using the default", flush=True)
+        # A station that is not listed here is kept from the previous output *and*
+        # rebuilt from its plays, so each merge duplicates it (thenorth reached
+        # 986% of its play count before this was made fatal). Refuse to run.
+        raise SystemExit(
+            f"stations with no gap window: {', '.join(unknown)} — add them to GAP or EXCLUDED"
+        )
 
     excluded = ", ".join(repr(x) for x in EXCLUDED)
     cur = con.execute(f"""
