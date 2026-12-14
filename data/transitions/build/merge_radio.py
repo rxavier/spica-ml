@@ -105,6 +105,9 @@ EXCLUDED = (
     "wrti2",  # 0.00/100 (WRTI's classical channel)
     "kbia",  # 0.00/100
     "musikwelle",  # 0.01/100 (folk/schlager: no AB coverage)
+    # KBIA's second channel is nothing but the syndicated World Cafe, which four
+    # other stations already carry; a fifth copy adds no repertoire
+    "kbia2",
 )
 PLAYS = [
     config.BBC_DIR / "plays.parquet",

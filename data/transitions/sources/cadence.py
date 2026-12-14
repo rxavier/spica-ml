@@ -63,6 +63,7 @@ CHANNELS = {
     "wysu2": "0fdb8884-c0ea-45f3-ba6e-1167a7e722d1",  # its second channel
     "wrti2": "9064fc5b-5e49-461c-ba7a-046a3c4feb39",  # WRTI classical
     "kbia": "e1347a96-1308-4b70-be87-eaa86b0a5e16",  # Missouri
+    "kbia2": "fb462696-99c1-4b72-8fdd-ecdb2494bae8",  # its second channel
 }
 # No station needs its fields swapped: WEMU's own shows and PubJazz log normally,
 # and the only inverted feed here is the Jazz 24 relay, which is skipped below
