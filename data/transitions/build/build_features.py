@@ -55,38 +55,48 @@ def recording_id(source, seq):
     return f"{source}:{seq}"
 
 
-def attach_lowlevel(tk3: pl.DataFrame, path) -> int:
-    """Join the 527 numeric lowlevel descriptors, prefixed ll_."""
+def attach_lowlevel(con, src, path) -> int:
+    """Join the 527 numeric lowlevel descriptors, prefixed ll_.
+
+    Done in DuckDB rather than polars: at ~950k catalogue rows the 527-column
+    join is the largest allocation in the build, and DuckDB spills to
+    `temp_directory` instead of dying.
+    """
     names = [n for n in pl.scan_parquet(LL).collect_schema().names() if n != "mbid"]
     if len(names) != config.LOWLEVEL_DIM:
         raise SystemExit(
             f"{LL} has {len(names)} lowlevel columns, config expects {config.LOWLEVEL_DIM}"
         )
-    renamed = {n: f"ll_{n}" for n in names}
-    (tk3.lazy().join(pl.scan_parquet(LL).rename(renamed), on="mbid", how="left").sink_parquet(path))
-    missing = (
-        pl.scan_parquet(path).select(pl.col(f"ll_{names[0]}").is_null().sum()).collect().item()
+    cols = ", ".join(f'll."{n}" AS ll_{n}' for n in names)
+    con.execute(
+        f"""COPY (SELECT t.*, {cols} FROM read_parquet('{src}') t
+                LEFT JOIN read_parquet('{LL}') ll USING (mbid))
+            TO '{path}' (FORMAT PARQUET)"""
     )
-    return int(missing)
+    return con.execute(
+        f"SELECT count(*) FILTER (WHERE ll_{names[0]} IS NULL) FROM read_parquet('{path}')"
+    ).fetchone()[0]
 
 
-def attach_vectors(src, path) -> int:
+def attach_vectors(con, src, path) -> int:
     """Join the ranker's 133 vector means onto the lowlevel catalogue, by MBID.
 
     A track without them is kept: the trainer zeroes a missing block and flags
     it, which is what it was trained to expect for a recording AB never saw.
     Reads ``src`` because the lowlevel join has already written the catalogue.
     """
-    (
-        pl.scan_parquet(src)
-        .join(pl.scan_parquet(VEC).select(["mbid", *VECTOR_NAMES]), on="mbid", how="left")
-        .sink_parquet(path)
+    cols = ", ".join(f'v."{n}"' for n in VECTOR_NAMES)
+    con.execute(
+        f"""COPY (SELECT t.*, {cols} FROM read_parquet('{src}') t
+                LEFT JOIN read_parquet('{VEC}') v USING (mbid))
+            TO '{path}' (FORMAT PARQUET)"""
     )
-    missing = pl.scan_parquet(path).select(pl.col(VECTOR_NAMES[0]).is_null().sum()).collect().item()
-    return int(missing)
+    return con.execute(
+        f"SELECT count(*) FILTER (WHERE {VECTOR_NAMES[0]} IS NULL) FROM read_parquet('{path}')"
+    ).fetchone()[0]
 
 
-def run(memory_limit: str = "1GB", threads: int = 2):
+def run(memory_limit: str = "2GB", threads: int = 2):
     import duckdb
 
     config.TMP.mkdir(parents=True, exist_ok=True)
@@ -218,14 +228,14 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     tr_n, _, _ = con.execute(
         "SELECT count(*), count(DISTINCT source), count(DISTINCT sequence_id) FROM tr_out"
     ).fetchone()
-    con.close()
 
     tk3 = pl.read_parquet(rec_tmp)
-    rec_tmp.unlink()
     tmp = OUT / "tracks.lowlevel.tmp.parquet"
-    missing = attach_lowlevel(tk3, tmp)
-    missing_vec = attach_vectors(tmp, OUT / "tracks.parquet")
+    missing = attach_lowlevel(con, rec_tmp, tmp)
+    missing_vec = attach_vectors(con, tmp, OUT / "tracks.parquet")
+    rec_tmp.unlink()
     tmp.unlink()
+    con.close()
     print(f"collapsed {plays_n:,} plays into {tk3.height:,} recordings", flush=True)
     print(
         f"tracks {tk3.height:,} rows, "
@@ -237,5 +247,20 @@ def run(memory_limit: str = "1GB", threads: int = 2):
     print(tk3.group_by("source").agg(pl.len().alias("n")).sort("source"), flush=True)
 
 
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Join AB features, collapse to recordings.")
+    ap.add_argument(
+        "--memory-limit",
+        default="2GB",
+        help="DuckDB budget; the 527-column join needs ~2GB at a "
+        "million-row catalogue and spills beyond it",
+    )
+    ap.add_argument("--threads", type=int, default=2)
+    args = ap.parse_args()
+    run(args.memory_limit, args.threads)
+
+
 if __name__ == "__main__":
-    run()
+    main()
