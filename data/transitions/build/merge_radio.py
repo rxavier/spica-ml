@@ -157,6 +157,9 @@ COLS = (
     "release_year",
     "isrc",
     "artist_mbid",
+    # resolution happens in each source's build now, so the MBID travels with
+    # the play and the merge only carries it through
+    "mbid",
 )
 
 
@@ -246,7 +249,7 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
                 "title": r["title"],
                 "album": None,
                 "year": r.get("release_year"),
-                "mbid": None,
+                "mbid": r.get("mbid"),
                 "isrc": r.get("isrc"),
                 "genres": genres,
                 "genre_source": how,
