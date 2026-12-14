@@ -119,9 +119,18 @@ def run(memory_limit: str = "2GB", threads: int = 2):
         f"CREATE TEMP TABLE tr AS SELECT source, sequence_id, position, "
         f"prev_id, next_id FROM read_parquet('{SRC / 'transitions.parquet'}')"
     )
+    # One row per id: the assembled tracks table is keyed by source+artist+title,
+    # but a merge that duplicated a station (thenorth, before it was added to
+    # GAP) left duplicate ids and the join in step 1 fanned them out. Keep the
+    # row that has an MBID; a clean merge has nothing to drop here.
     con.execute(
-        f"CREATE TEMP TABLE tk AS SELECT id, source, artist, title, album, year, "
-        f"mbid, genres FROM read_parquet('{SRC / 'tracks.parquet'}')"
+        f"""CREATE TEMP TABLE tk AS
+            SELECT id, source, artist, title, album, year, mbid, genres FROM (
+              SELECT *, row_number() OVER (
+                PARTITION BY id ORDER BY (mbid IS NULL), year DESC NULLS LAST
+              ) AS rn
+              FROM read_parquet('{SRC / 'tracks.parquet'}')
+            ) WHERE rn = 1"""
     )
     con.execute(f"CREATE TEMP TABLE ll AS SELECT DISTINCT mbid FROM read_parquet('{LL}')")
 
