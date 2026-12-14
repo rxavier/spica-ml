@@ -73,7 +73,15 @@ SWAPPED: set[str] = set()
 # Programmes to ignore per station. WEMU relays Jazz24 overnight and at weekends,
 # and jazz24 is already a station of its own here: keeping the relay would store
 # the same sequences twice under two names.
-SKIP_PROGRAMS = {"wemu": {"Jazz 24", "Jazz24"}}
+SKIP_PROGRAMS = {
+    "wemu": {"Jazz 24", "Jazz24"},
+    # Syndicated programmes air on several stations. Keep the copy with the
+    # fullest archive (thenorth) and drop the rest, so one sequence is not
+    # counted three or four times under different station names.
+    "ksut": {"World Cafe", "Undercurrents"},
+    "krcb": {"World Cafe", "UnderCurrents"},
+    "kutx": {"World Cafe"},
+}
 
 
 def _dates(start: str, end: str):
