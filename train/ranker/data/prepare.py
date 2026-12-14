@@ -336,34 +336,29 @@ def write_vectors(meta: dict, pool_ids: list[str]) -> None:
     the released lowlevel contract stays byte-identical, each group can be
     ablated, and the block is standardised on its own.
     """
-    import polars as pl
-
     cols = [f"{p}_{i:02d}" for p in VECTOR_PREFIXES for i in range(VECTOR_DIMS[p])]
     mbids = [i.split(":", 1)[1] if ":" in i else i for i in pool_ids]
-    catalogue_cols = set(pl.scan_parquet(TRACKS_FILE).collect_schema().names())
+    catalogue_cols = set(pq.ParquetFile(TRACKS_FILE).schema_arrow.names)
     if all(c in catalogue_cols for c in cols):
         # The catalogue already carries the block (build_features joined it).
-        df = pl.scan_parquet(TRACKS_FILE).select(["mbid", *cols]).collect()
-        by = {r[0]: r[1:] for r in df.iter_rows()}
+        table = pq.read_table(TRACKS_FILE, columns=["mbid", *cols])
     elif VECTOR_SOURCE.exists():
-        df = (
-            pl.scan_parquet(VECTOR_SOURCE)
-            .select(["mbid", *cols])
-            .filter(pl.col("mbid").is_in(mbids))
-            .collect()
-        )
-        by = {r[0]: r[1:] for r in df.iter_rows()}
+        table = pq.read_table(VECTOR_SOURCE, columns=["mbid", *cols])
+        wanted = pa.array(set(mbids), type=pa.string())
+        table = table.filter(pc.is_in(table.column("mbid"), value_set=wanted))
     else:
         meta["vectors"] = {"columns": [], "missing": "source absent"}
         print(f"  vectors: source absent ({VECTOR_SOURCE})", flush=True)
         return
+    by = {m: k for k, m in enumerate(table.column("mbid").to_pylist())}
+    pos = np.array([by.get(m, -1) for m in mbids], dtype=np.int64)
+    have = pos >= 0
     out = np.zeros((len(mbids), len(cols)), dtype=np.float32)
-    have = np.zeros(len(mbids), dtype=bool)
-    for i, m in enumerate(mbids):
-        v = by.get(m)
-        if v is not None:
-            out[i] = v
-            have[i] = True
+    for j, c in enumerate(cols):
+        v = table.column(c).to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
+        np.nan_to_num(v, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+        out[have, j] = v[pos[have]]
+    del table
     # Standardise with statistics from the TRAIN split only, but do it here:
     # the split arrays copy this table, so pool and splits must be identical.
     train_path = SPLIT_FILES.get("train") or SPLIT_DIR / "train.parquet"
