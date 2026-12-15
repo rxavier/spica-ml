@@ -342,16 +342,38 @@ def drop_artist(ids: torch.Tensor, p: float) -> torch.Tensor:
     return torch.where(torch.rand(ids.shape) < p, torch.zeros_like(ids), ids)
 
 
-def evaluate_loss(model: Ranker, loader, index, min_cos: float, device: str) -> float:
-    """Mean in-batch cross-entropy on held-out rows: the smooth selection signal."""
+def batch_loss(logits: torch.Tensor, target: torch.Tensor | None = None) -> torch.Tensor:
+    """Cross-entropy over the batch candidates: soft targets when given, else one-hot."""
+    if target is not None:
+        # -inf would make 0 * -inf NaN on masked columns; a large finite floor is
+        # identical after softmax.
+        safe = logits.masked_fill(~torch.isfinite(logits), -1e4)
+        return -(target * torch.log_softmax(safe.float(), dim=1)).sum(1).mean()
+    return torch.nn.functional.cross_entropy(
+        logits.float(), torch.arange(logits.shape[0], device=logits.device)
+    )
+
+
+def evaluate_loss(model: Ranker, loader, index, min_cos: float, device: str,
+                  soft: float = 0.0) -> float:
+    """Mean held-out loss with the training objective.
+
+    With soft successors this is the same multi-positive cross-entropy the model
+    trains on (own positive plus the batch's recorded successors), so it is
+    comparable with the training curve and moves with the pooled metric. Without
+    it the target is one-hot, which counts recorded continuations as errors.
+    """
     model.eval()
     total, n = 0.0, 0
     with torch.no_grad():
         for batch in loader:
-            logits = forward_inbatch(model, batch, device, index, min_cos)
-            loss = torch.nn.functional.cross_entropy(
-                logits.float(), torch.arange(logits.shape[0], device=logits.device)
-            )
+            out = forward_inbatch(model, batch, device, index, min_cos, soft=soft)
+            if soft > 0:
+                logits, target = out
+                loss = batch_loss(logits, target)
+            else:
+                logits = out
+                loss = batch_loss(logits)
             total += float(loss) * logits.shape[0]
             n += logits.shape[0]
     model.train()
@@ -618,14 +640,9 @@ def main() -> None:
             )
             if args.soft_successors > 0:
                 logits, target = logits
-                # -inf would make 0 * -inf NaN on masked columns; a large finite
-                # floor is identical after softmax.
-                safe = logits.masked_fill(~torch.isfinite(logits), -1e4)
-                loss = -(target * torch.log_softmax(safe.float(), dim=1)).sum(1).mean()
+                loss = batch_loss(logits, target)
             else:
-                loss = torch.nn.functional.cross_entropy(
-                    logits.float(), torch.arange(logits.shape[0], device=logits.device)
-                )
+                loss = batch_loss(logits)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -642,7 +659,8 @@ def main() -> None:
 
         if "batch" in locals():
             del batch
-        loss_val = evaluate_loss(model, val_loader, index, args.min_neg_cos, args.device)
+        loss_val = evaluate_loss(model, val_loader, index, args.min_neg_cos,
+                                 args.device, soft=args.soft_successors)
         val = evaluate.pooled_evaluate(
             model,
             "val",
@@ -661,10 +679,10 @@ def main() -> None:
             json.dumps({"epoch": epoch + 1, "step": step, "val_loss": loss_val, "val": val}) + "\n"
         )
         log.flush()
-        # Select on the metric the model is judged by. Val loss is a surrogate over
-        # in-batch negatives; once the candidate pool changed, it stopped tracking
-        # the pooled metric (it kept rising while r@1 climbed), and selecting on it
-        # threw away the better checkpoint.
+        # Select on the metric the model is judged by. The val loss uses the
+        # training objective (soft targets when enabled), so it is comparable with
+        # the training curve, but it is still an in-batch surrogate; the pooled
+        # metric is the deployed question.
         score = loss_val if args.select == "loss" else val["overall"][args.select]
         better = best is None or (score < best if args.select == "loss" else score > best)
         if better:

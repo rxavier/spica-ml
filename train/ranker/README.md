@@ -92,6 +92,12 @@ typicality) buys nothing. `--soft-successors w` additionally gives target mass
 (weight 1 on the row's own positive, renormalised): the other real continuations
 stop being negative labels. This is the adopted objective; see `RESULTS.md`.
 
+The per-epoch validation loss uses the same objective: with `--soft-successors`
+it is the soft-target in-batch cross-entropy, so it is comparable with the
+training loss and tracks ranking better than a one-hot surrogate. Checkpoints
+are still selected on the pooled validation metric (`--select r@1`), the
+deployed question.
+
 Three guards stop a candidate being labelled negative when it is a real answer:
 
 | guard | why |
