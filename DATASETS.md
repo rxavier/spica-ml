@@ -377,10 +377,16 @@ uv run --project data python -m data.transitions.build.context_features    # -> 
 
 Each source's build calls `sources.resolve.finalize`, so `plays.parquet`
 already carries `mbid`; `resolve_mbids` (the old merge-stage join) is gone.
+Release-aware disambiguation tables for ambiguous MusicBrainz keys are built
+from the MB dump and current catalogue/source plays with
+`uv run --project data python -m data.common.mb.disambiguate build`, optionally
+applied in place with `... disambiguate apply` (with backups). When the derived
+`key_resolution.parquet` exists, `sources.resolve` applies its candidate for
+ambiguous keys and treats remix titles as exact/ISRC-only.
 `merge_radio` drops the radio stations from the previous `output/tracks.parquet`
-and rebuilds them from the per-source plays; KEXP and Deezer are kept from the
-previous assembled tables. A programming run breaks wherever `gap_next` is
-missing or outside the station's window.
+and rebuilds them from the per-source plays; KEXP is kept from the previous
+assembled tables. A programming run breaks wherever `gap_next` is missing or
+outside the station's window.
 
 ### `rebuild_features.sh`
 
@@ -420,6 +426,7 @@ Upstream MB and AB tables, run once per dump:
 - `uv run --project data python -m data.common.mb.mb_recordings`
 - `uv run --project data python -m data.common.mb.mb_years`
 - `uv run --project data python -m data.common.mb.mb_genres`
+- `uv run --project data python -m data.common.mb.disambiguate build` (then optional `apply`)
 - `uv run --project data python -m data.common.ab.ab_lowlevel fetch`
 - `uv run --project data python -m data.common.ab.flatten_lowlevel`
 

@@ -12,7 +12,8 @@ tags:
 
 Ranks candidate tracks as the continuation of what has been playing. Given up to six
 recent tracks, it scores every candidate and the highest score is the pick. Trained
-on 7.45M observed transitions from eight radio, playlist and DJ-show sources.
+on 2,567,166 context rows over 1,299,103 source-recording rows (599,541 distinct
+MBIDs) from 40 sources (`rxavier/spica-transitions`).
 
 This is a ranking model, not a generative one: it produces one score per candidate.
 
@@ -26,8 +27,8 @@ candidate   -> cross-attention over the context tokens
 score       = MLP([candidate, summary, candidate * summary])
 ```
 
-1.78M parameters. No optional branches beyond the vector block: the checkpoint, the
-code and the config carry only what this model uses.
+1,785,137 parameters. No optional branches beyond the vector block: the checkpoint,
+the code and the config carry only what this model uses.
 
 The vector block is 133 Essentia **vector** means that the scalar flattening used to
 throw away: `mfcc`, `gfcc`, `barkbands`, `erbbands`, `melbands` (13 + 13 + 27 + 40 +
@@ -37,16 +38,23 @@ and every recorded successor of the same anchor present in the batch also receiv
 target mass, so other real continuations are not treated as wrong answers.
 
 The 71 Essentia high-level classifier probabilities are **not** an input. Dropping
-them costs 1.4% relative validation R@1 (.0812 vs .0823 on identical rows), i.e. noise,
-and it removes the Gaia/SVM stage from the analyzer entirely.
+them costs 1.4% relative validation R@1 (.0812 vs .0823 on identical rows in the
+earlier build), i.e. noise, and it removes the Gaia/SVM stage from the analyzer
+entirely.
 
 ## Inputs
 
 | key | shape | notes |
 |---|---|---|
-| `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `config.json:lowlevel_columns`; standardised here with the shipped mean/std and clipped to ±10 |
+| `lowlevel` | 377 floats | Essentia numeric low-level descriptors, raw units, order in `config.json:lowlevel_columns`; standardised here with the shipped centre/scale and clipped to ±10 |
 | `vectors` | 133 floats | Essentia vector means, raw units, order in `config.json:vector_columns` (mfcc, gfcc, barkbands, erbbands, melbands); standardised with the shipped mean/std. **Required** by this model; a model with `vector_dim: 0` in its config does not take it |
 | `year` | int | earliest MusicBrainz official release year; `0` = unknown, encoded as `[z, known]` |
+
+The lowlevel centre/scale stored in `config.json:lowlevel_mean` / `lowlevel_std`
+are robust statistics (median and q84−q16 spread) rather than mean/std: a few
+extreme AcousticBrainz values would otherwise collapse heavy-tailed descriptors.
+Only 10,908 non-finite cells in 1,620 tracks are median-filled; columns are
+filtered before imputation.
 
 ## Usage
 
@@ -58,22 +66,12 @@ ranker = SpicaRanker.from_pretrained("rxavier/spica-ranker")
 context = [{"lowlevel": [...], "vectors": [...], "year": 1998}, ...]  # oldest first
 candidates = [{"lowlevel": [...], "vectors": [...], "year": 2001}, ...]
 
-scores = ranker.score(context, candidates)  # [n_candidates]
+scores = ranker.score(context, candidates)     # [n_candidates]
 best = candidates[int(scores.argmax())]
 ```
 
 The candidate embedding is context-free, so a library can be encoded once and only
 the head re-run per query — a 256×256 projection and one matmul over the catalogue.
-
-## Feature provenance (non-negotiable)
-
-Every feature a deployed model scores must come from **the local analyzer, extracted
-from the library's own audio**, in one uniform pass. Never populate production
-features from the AcousticBrainz cache or from any other pre-existing submission,
-even when the recording is present there: AB vectors describe a different file
-(another rip, master or encoding), the model treats that as drift, and mixing
-sources is measurably worse than computing everything locally. The AB corpus exists
-to *train* the model; the analyzer exists to *serve* it.
 
 ## Numpy
 
@@ -86,52 +84,63 @@ worker does not have to carry torch just to score.
 from numpy_runner import Ranker, fetch
 
 ranker = Ranker.load(fetch("~/.cache/spica-ranker"))
-emb = ranker.encode(lowlevel, year)  # (n, 377) -> (n, 256)
-scores = ranker.score(context_emb, cand_emb)  # (1-6, 256), (n, 256)
+emb = ranker.encode(lowlevel, year, vectors)   # (n, 377), year, (n, 133) -> (n, 256)
+scores = ranker.score(context_emb, cand_emb)    # (1-6, 256), (n, 256)
 ```
 
 Parity with the torch module: max abs error ~3e-6.
 
 ## Evaluation
 
-Pooled 256-candidate evaluation on a held-out, source-split validation set
-(169,670 rows); chance is 1/256 = .0039.
+Pooled 256-candidate evaluation on the held-out, source-split validation set
+(733,242 rows, 40 sources); chance is 1/256 = .0039.
 
 | | R@1 |
 |---|---:|
 | random | .0039 |
 | Essentia cosine to the context | ~.01 |
-| **this model** | **.0812** |
-| macro average over sources | .0660 |
+| **this model** | **.0750** |
+| macro average over sources (≥1k rows) | .0888 |
+
+On the held-out test split (364,303 rows): R@1 **.0726**, hit@10 .2598, NDCG@10
+.1531, macro R@1 .0835.
+
+The previous `spica-ranker` checkpoint, trained on the older 42-source corpus, scores
+.0669 on this same rebuilt validation split; thus this model is +12.1% relative on
+identical rows. Its older .0941 was measured on the old 464k-row validation split
+and is not directly comparable.
 
 Per source, in validation rows:
 
 ```
-kexp .1004   nts  .1153   bbc1 .0878   deezer .0768
-wxyc .0480   abc  .0393   bbc6 .0333   bbc2   .0275
+wwfm .366  kpoo .214  kuyi .174  kpr  .167  kkup .157
+kcsm .129  wdcb .122  wevl .120  ksds .119  kzum .116
+nts  .113  wmbr .113  ktuh .112  bffm .104  kexp .094
+kbem .091  wemu .088  ksvr .075  bbc1 .068  wzrd .067
+wqsv .066  srf3 .064  krcb .063  virus .060 wdet .059
+wrti .056  kuaa .053  wxyc .047  weaa .043  thenorth .043
+wfmu .042  abc  .035  ksut .033  abcdoublej .033
+bbc6 .030  wyep .023  srf1 .021  bbc2 .021  kutx .019
+wbgo .019
 ```
 
-By context length: one track .0667, two .0887, three or more .1165. Cold-start rows
-(no play history for the anchor) .0726, warm .0818, track-disjoint .1288.
+By available history: one track .0673, two .0786, three or more .0952. Cold-start
+rows (unseen artist) .0698, warm .0755, track-disjoint .1302.
 
-Against the whole catalogue (403,219 recordings, production filters applied, 2,000
-rows), `hit@1k` is **13.9%** with a median rank of 24,571 and `p_better` .836 (the
-chance the positive outscores a random catalogue track). Ranks are large because the
-catalogue is large; the same model scores .1482 at 256 candidates, .3488 at 32.
-
-Ranked against every continuation the corpus observed for an anchor (median 12 per
-anchor): `hit@1 2.75%`, `hit@10 8.90%`, `hit@32 14.9%`, `hit@100 24.8%`. A plain
-cosine over the 71 high-level dims scores 2.65%, 2.95%, 3.35% and 4.45% on the same
-sets, and over all features 2.85%, 3.20%, 4.25% and 6.45%. This metric is sensitive
-to the corpus — the answer sets and the candidate pool both move with it — so compare
-it within one build, never across builds.
+The training selection used a 60k-row sample and was verified on the full 733k
+validation split; the old 20k sample was optimistic by roughly .004 absolute.
 
 ## What was tried
 
-All on the same corpus, selected on validation R@1:
+Measured across earlier builds of the corpus and selected on validation R@1 (absolute numbers move with the corpus; the direction is what carried over):
 
 | change | effect |
 |---|---|
+| **multi-positive target over recorded successors** (adopted) | catalogue-wide hit@10 .0848 → .0982, hit@32 .1448 → .1668 on the same rows |
+| **timbre vector block, 133 dims** (adopted) | hit@10 .0982 → .1138, hit@32 .1668 → .1850; +3.5% pooled R@1 |
+| **release-aware MBID disambiguation** (adopted in this build) | fixes live/compilation/MBID-tiebreak picks; no direct accuracy ablation |
+| **robust lowlevel scaling** (adopted in this build) | full-val R@1 flat, hit@10/MRR/NDCG/test slightly higher |
+| harmonic vector block (hpcp + thpcp, 72 dims) | neutral |
 | drop year | −33% |
 | drop low-level features | −25% |
 | drop the 71 high-level classifier dims | −1.4% (.0812 vs .0823, identical rows): noise |
@@ -157,16 +166,19 @@ All on the same corpus, selected on validation R@1:
 - **Feature provenance.** Trained on AcousticBrainz low-level features as published
   (crowd submissions from arbitrary audio). Computing the same descriptors locally
   with the same Essentia binary reproduces them closely; audio encoding is the main
-  source of variance.
+  source of variance. Production must compute features locally from the library's
+  own audio, never from a cached AB submission.
 - It ranks; it has no notion of a listener's taste beyond the supplied context.
 
 ## Training data
 
-7,454,667 transitions / 403,219 recordings with features from KEXP, Deezer
-playlists, BBC 6 Music / Radio 1 / Radio 2, WXYC, ABC Triple J and NTS (1,833
-shows, 76,048 episodes). In-batch negatives (512 per step)
-with false-negative guards: own positive, duplicates, recorded successors within 6
-plays, and candidates at Essentia cosine > 0.90 to the context.
+2,567,166 context rows over 1,299,103 source-recording rows (599,541 distinct
+MBIDs) from 40 sources: KEXP, BBC Radio 1 / 2 / 6 Music, WXYC, ABC Triple J and
+Double J, NTS, WMBR, WFMU, KSDS, BFFM, SRF 1 / SRF 3 / SRF Virus, NPR Cadence and
+Spinitron community stations. Deezer, Jazz24 and The Current were excluded.
+In-batch negatives (512 per step) with false-negative guards: own positive,
+duplicates, recorded successors within 6 plays, and candidates at low-level cosine
+> 0.95 to the context. Year is missing for 2.0% of rows and encoded as unknown.
 
 ## License
 
