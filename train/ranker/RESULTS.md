@@ -27,6 +27,16 @@ gains in hit@10/MRR/NDCG/macro and test, while full-val R@1 is flat. Note the
 20k selection sample was optimistic (`clean_v1` .0798 vs full .0750), which is
 why this run moved to 60k selection rows.
 
+## Validation loss, December 2026: aligned with the objective
+
+The logged per-epoch `val loss` used to be a one-hot in-batch cross-entropy while
+training optimised soft multi-positive targets: it counted the soft objective's
+valid answers as errors and rose while pooled R@1 climbed (5.85 -> 5.90 while R@1
+went .073 -> .0975 on the 42-source retrain), and it was not comparable with the
+train loss either. `evaluate_loss` now builds the same soft target as the training
+loop. Runs logged before this change carry the one-hot surrogate number; do not
+compare the two.
+
 ## Vector block and objective, December 2026: both adopted
 
 Three models on one prepared corpus (`prep_v9`, schema `ab71-v2`), same rows,
