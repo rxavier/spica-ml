@@ -1,5 +1,32 @@
 # Run leaderboard
 
+## Rebuilt 40-source corpus, December 2026: `clean_v2`
+
+The dataset was rebuilt after dropping Deezer/Jazz24, removing NTS placeholders,
+disambiguating ambiguous MusicBrainz keys with release metadata, backfilling AB
+for newly resolved MBIDs, removing folded remix mappings, and making year
+MusicBrainz-only. Catalogue: 1,299,103 rows / 599,541 MBIDs over 40 sources;
+context: 2,567,166 train / 733,242 val / 364,303 test.
+
+Two runs used the adopted recipe (`d=256`, transformer, soft successors 1.0,
+timbre vectors, no artist/genre, batch 512, lr 4e-4, seed 0, 20 epochs). The
+first used mean/std lowlevel scaling; the second uses robust median/q84-q16
+scaling after dropping columns before median fill (`prep_clean2`).
+
+| run | prep | full-val R@1 | hit@10 | MRR | macro R@1 | test R@1 |
+|---|---|---:|---:|---:|---:|---:|
+| `main42` (old checkpoint, new val) | `prep_clean2` | .0669 | .2406 | .1283 | .0778 | — |
+| `clean_v1` | `prep_clean` | .0750 | .2631 | .1408 | .0881 | .0721 |
+| **`clean_v2`** | `prep_clean2` | **.0750** | **.2647** | **.1413** | **.0888** | **.0726** |
+
+The same new-val comparison is the honest one: the old model trained on the
+previous 42-source corpus scores .0669 on the rebuilt val, while `clean_v2`
+scores .0750 (+12.1% relative). `clean_v1`'s older .0941 came from the old
+464k-row val split and is not comparable. Robust scaling gives small consistent
+gains in hit@10/MRR/NDCG/macro and test, while full-val R@1 is flat. Note the
+20k selection sample was optimistic (`clean_v1` .0798 vs full .0750), which is
+why this run moved to 60k selection rows.
+
 ## Vector block and objective, December 2026: both adopted
 
 Three models on one prepared corpus (`prep_v9`, schema `ab71-v2`), same rows,

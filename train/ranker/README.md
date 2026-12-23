@@ -58,10 +58,8 @@ python -m train.ranker.data.splits  --prep $SPICA_PREP
 
 Years are fed as two values — the standardised year and a "known" flag — because a
 row can have no MusicBrainz year, and a placeholder 0 would otherwise arrive at
-roughly -140 sigma. The current build fills every year (MB earliest-official, else
-the source-reported release year), but the flag stays: imported libraries will have
-gaps. `--unknown-year flag` (default) keeps those rows; `--unknown-year drop`
-removes them instead.
+roughly -140 sigma. The current build uses only the MusicBrainz earliest-official
+year; source fallbacks are gone and unknown years stay missing.
 
 `prepare` decodes the parquet into memmapped arrays — context and positive, the
 catalogue pool, artist/genre vocabularies — in about 10 seconds for the full
@@ -116,7 +114,7 @@ d=256, so the best configuration enables it; see `RESULTS.md`.
 
 | flag | effect |
 |---|---|
-| `--sources` | restrict training rows; `kexp deezer` is the recommended mix |
+| `--sources` | restrict training rows; default trains all available sources |
 | `--soft-successors` | multi-positive target over recorded successors (adopted; 1.0) |
 | `--use-vectors` | add the optional AB vector block to the encoder |
 | `--seed` | training seed (was hardcoded to 0 before) |
@@ -263,8 +261,9 @@ KEXP, 42% on Deezer and 18% on unseen tracks. A model trained on The Current
 alone also transfers badly: .168 on Deezer against .326 for a KEXP-trained model.
 The diverse source teaches something portable; the rotation teaches scheduling.
 
-**Recommendation: exclude The Current from training (`--sources kexp deezer`)
-and keep it as an out-of-domain evaluation set.** If AAA-radio-style sequencing
+**Recommendation: exclude The Current from training and keep it as an
+out-of-domain evaluation set. The current 40-source build has already removed it
+(along with Deezer and Jazz24).** If AAA-radio-style sequencing
 is the target, include it — but do not read its own metrics as generalisation.
 
 ## Serving two round types

@@ -1,4 +1,27 @@
-# Handoff — source-level resolution and the 2026-12-14 rebuild
+# Handoff — 2026-12-23 rebuild, disambiguation, and clean_v2
+
+The 2026-12-23 rebuild lives at `/mnt/ssd-storage/spica-ml/data/data/output`
+(desktop) and is published to `rxavier/spica-transitions`.
+
+- 40 sources: Deezer/Jazz24 excluded, NTS placeholders removed; SRF 1/3/Virus kept.
+- Release-aware MBID disambiguation (`data.common.mb.disambiguate`) chooses
+  ambiguous recordings by source-album hits, official-release count, earliest
+  official year, MBID. Remix titles are never folded by stripped-title passes.
+- 74,902 missing new MBIDs were checked against AB: 46,075 payloads fetched;
+  AB parquets hold 955,762 MBIDs on both server and desktop.
+- Years come only from MusicBrainz earliest official release, never source fallback.
+- Dataset: assembled tracks 8,568,215; transitions 26,148,185; feature catalogue
+  1,299,103 rows / 599,541 distinct MBIDs; feature transitions/context
+  3,664,711 (train 2,567,166 / val 733,242 / test 364,303). Year null 2.0%.
+- `train.ranker.data.prepare` now drops columns before imputation, median-fills
+  only kept columns (10,908 cells in 1,620 tracks), and scales lowlevel with
+  median/q84-q16. `clean_v2` (prep_clean2) full val R@1 .0750, test .0726;
+  old `main42` on the same val .0669. See `train/ranker/RESULTS.md`.
+- Current machine state: server repo branch `wip/data-cleanup`; desktop has
+  `work/prep_clean2`, `work/runs/clean_v2`, and released model staging. Old
+  `prep_clean`/`clean_v1` remain for comparison.
+
+## 2026-12-14 — source-level resolution and rebuild
 
 Read this before touching the build. Written 2026-12-14.
 

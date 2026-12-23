@@ -2,10 +2,14 @@
 
 Every source build ends with `resolve(path)`: it takes the distinct
 `(artist, title, isrc)` keys of that source's plays, resolves them against the
-MusicBrainz recording index in sequential passes — ISRC, then exact pair, then
-title with its bracketed suffixes stripped, then the first credited artist, then
-the artist before ` & ` — writes `mbid` back into the source parquet, and then
-`fetch_ab(path)` pulls AcousticBrainz for the MBIDs the cache has never seen.
+MusicBrainz recording index in sequential passes — unique ISRC, then exact pair,
+then title with its bracketed suffixes stripped, then the first credited artist,
+then the artist before ` & ` — writes `mbid` back into the source parquet, and
+then `fetch_ab(path)` pulls AcousticBrainz for the MBIDs the cache has never
+seen. When the release-aware tables built by `data.common.mb.disambiguate`
+exist, their unambiguous candidate wins over the lexicographic fallback for the
+key; exact/title/artist passes still provide the baseline for keys outside that
+table, and remix titles never use the bracket-stripping passes.
 
 Doing it here, rather than in a stage after the merge, means resolution and the
 AB fetch cannot drift apart: whatever this build resolved is what gets fetched,
@@ -32,6 +36,9 @@ STRIP = (
     "regexp_replace(lower(trim(regexp_replace({col}, "
     "'\\([^)]*\\)|\\[[^]]*\\]', ' ', 'g'))), '[^a-z0-9]+', ' ', 'g')"
 )
+# Remix markers must not disappear through bracket stripping: a remix is a
+# different recording, unlike a live/release-version fold we can tolerate.
+REMIX = "regexp_matches(lower(coalesce({col}, '')), 'remix|rmx|re-mix|re mix|remixed|rework|mashup|bootleg|flip')"
 
 
 def _keys_sql(table: str) -> str:
@@ -41,7 +48,8 @@ def _keys_sql(table: str) -> str:
       {NORMAL.format(col="title")}  AS t0,
       {STRIP.format(col="title")}   AS t1,
       {NORMAL.format(col="split_part(artist, ',', 1)")} AS a1,
-      {NORMAL.format(col="split_part(artist, ' & ', 1)")} AS a2
+      {NORMAL.format(col="split_part(artist, ' & ', 1)")} AS a2,
+      {REMIX.format(col="title")}   AS has_remix
     FROM {table}
     """
 
@@ -71,7 +79,8 @@ def resolve(path, memory_limit: str = "3GB", threads: int = 2) -> dict:
               {STRIP.format(col="title")}   AS t1,
               {NORMAL.format(col="split_part(artist, ',', 1)")} AS a1,
               {NORMAL.format(col="split_part(artist, ' & ', 1)")} AS a2,
-              {isrc} AS isrc
+              {isrc} AS isrc,
+              {REMIX.format(col="title")} AS has_remix
             FROM src"""
     )
     con.execute("ALTER TABLE keys ADD COLUMN mbid VARCHAR")
@@ -81,7 +90,7 @@ def resolve(path, memory_limit: str = "3GB", threads: int = 2) -> dict:
         f"""CREATE TEMP TABLE isrcmap AS
             SELECT upper(isrc) AS isrc, min(mbid) AS mbid
             FROM read_parquet('{config.MB_DIR / "isrc_map.parquet"}')
-            WHERE isrc IS NOT NULL GROUP BY 1"""
+            WHERE isrc IS NOT NULL GROUP BY 1 HAVING count(DISTINCT mbid) = 1"""
     )
     con.execute(
         f"""CREATE TEMP TABLE lookup AS
@@ -104,10 +113,12 @@ def resolve(path, memory_limit: str = "3GB", threads: int = 2) -> dict:
         after = con.execute("SELECT count(*) FROM keys WHERE mbid IS NOT NULL").fetchone()[0]
         pass_names.append((name, after - before))
 
+    # A remix title may not be folded onto its base recording by the stripped-
+    # title/artist passes; only exact matching (and ISRC/source IDs) applies.
     run_pass("exact", "l.akey = keys.a0 AND l.tkey = keys.t0")
-    run_pass("title_stripped", "l.akey = keys.a0 AND l.tkey = keys.t1")
-    run_pass("first_artist", "l.akey = keys.a1 AND l.tkey = keys.t1")
-    run_pass("amp_artist", "l.akey = keys.a2 AND l.tkey = keys.t0")
+    run_pass("title_stripped", "l.akey = keys.a0 AND l.tkey = keys.t1 AND NOT keys.has_remix")
+    run_pass("first_artist", "l.akey = keys.a1 AND l.tkey = keys.t1 AND NOT keys.has_remix")
+    run_pass("amp_artist", "l.akey = keys.a2 AND l.tkey = keys.t0 AND NOT keys.has_remix")
 
     con.execute(
         """CREATE TEMP TABLE keymap AS
@@ -124,14 +135,35 @@ def resolve(path, memory_limit: str = "3GB", threads: int = 2) -> dict:
               {NORMAL.format(col="split_part(artist, ' & ', 1)")} AS a2
             FROM src"""
     )
+    disambig_path = config.MB_DIR / "derived" / "key_resolution.parquet"
+    use_disambig = "station" in cols and disambig_path.exists()
+    if use_disambig:
+        con.execute(
+            f"""CREATE TEMP TABLE disambig AS
+                SELECT source, a0, t0, new_mbid FROM read_parquet('{disambig_path}')"""
+        )
+
     # A source that already carries MBIDs (KEXP gets recording_id from its API)
     # must keep them: those are authoritative, our key matching is a fallback.
-    keep = "coalesce(s.mbid, k.mbid)" if "mbid" in cols else "k.mbid"
+    base = "coalesce(s.mbid, k.mbid)" if "mbid" in cols else "k.mbid"
+    if use_disambig:
+        resolved = (
+            "coalesce(s.mbid, kr.new_mbid, k.mbid)"
+            if "mbid" in cols
+            else "coalesce(kr.new_mbid, k.mbid)"
+        )
+        join_disambig = """LEFT JOIN disambig kr
+            ON kr.source = s.station AND kr.a0 = s.a0 AND kr.t0 = s.t0"""
+    else:
+        resolved = base
+        join_disambig = ""
     tmp = f"{path}.resolved"
     con.execute(
         f"""COPY (
-              SELECT s.* EXCLUDE (a0, t0, t1, a1, a2), {keep} AS mbid
-              FROM src2 s LEFT JOIN keymap k USING (a0, t0, t1, a1, a2)
+              SELECT s.* EXCLUDE (a0, t0, t1, a1, a2), {resolved} AS mbid
+              FROM src2 s
+              LEFT JOIN keymap k USING (a0, t0, t1, a1, a2)
+              {join_disambig}
             ) TO '{tmp}' (FORMAT PARQUET)"""
     )
     con.close()

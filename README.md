@@ -28,13 +28,14 @@ Modules are run from the repository root as `data.*` and `train.*` packages.
 Intermediate datasets and their producers: [`DATASETS.md`](DATASETS.md).
 Training results and the run leaderboard: [`train/ranker/RESULTS.md`](train/ranker/RESULTS.md).
 
-Sources in the dataset are **KEXP**, **Deezer editorial playlists**, **BBC Radio
-1 / 2 / 6 Music**, **WXYC**, **ABC** (Triple J, Double J), **NTS**, **WMBR**,
-**WFMU** and 13 **Spinitron** community stations. What was tried and rejected,
-with the measured yield that decided it, is in
-[`docs/scrape-attempts.md`](docs/scrape-attempts.md). The Current was dropped: it
-is a tight rotation whose inclusion cost 22% on KEXP and 42% on Deezer in
-evaluation.
+Sources in the dataset (40 total) are **KEXP**, **BBC Radio**
+1 / 2 / 6 Music, **WXYC**, **ABC** (Triple J and Double J), **NTS**, **WMBR**,
+**WFMU**, **KSDS**, **BFFM**, **SRF 1 / SRF 3 / SRF Virus**, 12 NPR Cadence
+stations and 13 Spinitron community stations. **Deezer** editorial playlists and
+**Jazz24** are excluded as non-DJ/editorial sources; The Current was also dropped
+for its rotation (22% cost on KEXP and 42% on Deezer in evaluation). What was
+tried and rejected, with the measured yield that decided it, is in
+[`docs/scrape-attempts.md`](docs/scrape-attempts.md).
 
 ## Environments
 
@@ -48,19 +49,17 @@ uv sync --project train     # torch, numpy, pyarrow, ...
 
 ## Run the pipeline
 
-From the sources (needs the KEXP database, Deezer tables and MB/AB dumps under
-`data/data/`):
+From the sources (needs the KEXP database, the MB/AB dumps, and built per-source
+`plays.parquet` files under `data/data/`):
 
 ```sh
-uv run --project data python -m data.transitions.build.build_dataset
-uv run --project data python -m data.transitions.build.resolve_mbids
-cp data/data/output/tracks_resolved.parquet data/data/output/tracks.parquet
+# optional: release-aware disambiguation tables + source play overrides
+uv run --project data python -m data.common.mb.disambiguate build
+uv run --project data python -m data.common.mb.disambiguate apply
+
+# after source builds (each ends with resolve/finalize + AB delta fetch)
+uv run --project data python -m data.transitions.build.merge_radio
 uv run --project data python -m data.transitions.build.fill_years
-```
-
-From the assembled dataset (no sources needed):
-
-```sh
 uv run --project data python -m data.transitions.build.build_features      # -> data/data/output/features/
 uv run --project data python -m data.transitions.build.context_features    # -> data/data/output/context/
 ```

@@ -1,8 +1,7 @@
-"""Prefer the MusicBrainz earliest-official year, keep a source year as fallback.
+"""Replace track years with the MusicBrainz earliest official release year.
 
-The old version dropped the column and replaced it with MB's, which threw away a
-station-reported release year whenever MB had none. Now MB wins where it exists
-and the source value survives otherwise, so "unknown" means both are missing.
+Source-reported fallback years are no longer used: a missing MusicBrainz year
+stays missing rather than borrowing a station's release/airing metadata.
 
 Streamed through DuckDB: the catalogue is ~7M rows and this is a left join
 against a two-column year lookup, previously done eagerly in polars. The join is
@@ -30,7 +29,7 @@ def _years_join(con, src, sort_key, out):
         f"""
         COPY (
           WITH want AS (SELECT DISTINCT mbid FROM read_parquet('{src}'))
-          SELECT t.* REPLACE (coalesce(CAST(y.year AS INTEGER), t.year) AS year)
+          SELECT t.* REPLACE (CAST(y.year AS INTEGER) AS year)
           FROM read_parquet('{src}') t
           LEFT JOIN (
             SELECT mbid, year FROM read_parquet('{YEARS}') SEMI JOIN want USING (mbid)

@@ -133,6 +133,10 @@ EXCLUDED = (
     # KBIA's second channel is nothing but the syndicated World Cafe, which four
     # other stations already carry; a fifth copy adds no repertoire
     "kbia2",
+    # editorial playlist ordering rather than human/DJ sequencing
+    "deezer",
+    # single syndicated programme, not a human-sequenced show archive
+    "jazz24",
 )
 PLAYS = [
     config.BBC_DIR / "plays.parquet",
@@ -165,10 +169,22 @@ COLS = (
 )
 
 
+def _is_placeholder(r: dict) -> bool:
+    return (
+        (r.get("artist") or "").strip().lower() == "unknown artist"
+        and (r.get("title") or "").strip().lower() == "unknown track"
+    )
+
+
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
     lo, hi = GAP.get(station, (-2, 120))
     out, cur = [], []
     for r in rows:
+        if _is_placeholder(r):
+            if cur:
+                out.append(cur)
+                cur = []
+            continue
         if cur:
             gap = cur[-1]["gap_next"]
             if gap is None or not (lo <= gap <= hi):

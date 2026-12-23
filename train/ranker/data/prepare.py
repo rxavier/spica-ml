@@ -242,89 +242,92 @@ def write_lowlevel(meta: dict, rows: int) -> None:
     build_features), so this is a straight column read: no second file, and
     nothing that can be missing.
     """
-    names = [n for n in pq.ParquetFile(TRACKS_FILE).schema_arrow.names if n.startswith("ll_")]
-    if len(names) != config.LOWLEVEL_DIM:
+    all_names = [n for n in pq.ParquetFile(TRACKS_FILE).schema_arrow.names if n.startswith("ll_")]
+    if len(all_names) != config.LOWLEVEL_DIM:
         raise SystemExit(
-            f"{TRACKS_FILE} has {len(names)} ll_ columns, config expects {config.LOWLEVEL_DIM}"
+            f"{TRACKS_FILE} has {len(all_names)} ll_ columns, config expects {config.LOWLEVEL_DIM}"
         )
+    # Provenance describes the submitted file, never the music; do not even read
+    # or fill it.
+    provenance_dropped = [n for n in all_names if n in config.LOWLEVEL_PROVENANCE]
+    names = [n for n in all_names if n not in config.LOWLEVEL_PROVENANCE]
     t = pq.read_table(TRACKS_FILE, columns=names)
     if t.num_rows != rows:
         raise SystemExit(f"{TRACKS_FILE} has {t.num_rows:,} rows, pool has {rows:,}")
 
-    # Some lowlevel descriptors are undefined for some tracks (NaN) or overflow
-    # float32. Replace each with its column mean, so "missing" standardises to 0
-    # rather than becoming inf and poisoning the training batch.
-    out = np.empty((rows, len(names)), dtype=np.float32)
+    # Drop columns before filling anything: coverage, constant, degenerate.
     undefined = np.zeros(len(names), dtype=np.int64)
+    constant = np.zeros(len(names), dtype=bool)
+    degenerate = np.zeros(len(names), dtype=bool)
     for k, name in enumerate(names):
         vals = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
         finite = np.isfinite(vals)
         undefined[k] = int((~finite).sum())
-        if not finite.all():
-            vals = np.where(finite, vals, float(vals[finite].mean()) if finite.any() else 0.0)
-        out[:, k] = vals
+        if (1.0 - undefined[k] / rows) < config.LOWLEVEL_MIN_FINITE:
+            continue
+        fv = vals[finite]
+        if not len(fv):
+            continue
+        constant[k] = bool(fv.min() == fv.max())
+        degenerate[k] = bool(fv.std() < config.LOWLEVEL_MIN_STD)
 
-    # A descriptor undefined on almost every track is constant once filled: it
-    # cannot teach the model anything, so it is not fed to it. The catalogue
-    # keeps the full block; only the prepared array is narrowed.
     keep = (1.0 - undefined / rows) >= config.LOWLEVEL_MIN_FINITE
-    out = out[:, keep]
-    kept = [n for n, k in zip(names, keep) if k]
-    dropped = [n for n, k in zip(names, keep) if not k]
+    dead = keep & constant
+    keep &= ~dead
+    degenerate = keep & degenerate
+    keep &= ~degenerate
 
-    # Two more kinds of column that cannot teach anything about the music:
-    #
-    # constant   never varies across the catalogue, so its standardised value is
-    #            the same 0 for every track; the std floor would only amplify
-    #            rounding noise, and the model learns nothing from it.
-    # provenance describes how the file was encoded (bitrate, sample rate, replay
-    #            gain). AcousticBrainz features come from crowd submissions in
-    #            arbitrary formats, so these encode the submitter's rip and shift
-    #            systematically against our own audio. Measured: zeroing them
-    #            leaves validation R@1 unchanged to four decimals.
-    constant = out.min(axis=0) == out.max(axis=0)
-    provenance = np.array([n in config.LOWLEVEL_PROVENANCE for n in kept])
-    dead = constant | provenance
-    out = out[:, ~dead]
-    dropped += [n for n, d in zip(kept, dead) if d]
-    kept = [n for n, d in zip(kept, dead) if not d]
-
-    # Degenerate: variation below float32 resolution, so standardising it turns
-    # rounding noise into a full-range input. The spectral_decrease derivatives
-    # are the case (mean ~1e-9, std ~1e-16).
-    degenerate = out.std(axis=0) < config.LOWLEVEL_MIN_STD
-    out = out[:, ~degenerate]
-    dropped += [n for n, d in zip(kept, degenerate) if d]
-    kept = [n for n, d in zip(kept, degenerate) if not d]
-
-    # Bit-identical columns. The extractor writes the same value four times for
-    # single-peak descriptors (bpm_histogram_*_peak_*_max/mean/median/min), which
-    # is 18 columns holding 6 values. Keeping the first of each group is exact.
-    seen, duplicate = {}, np.zeros(len(kept), dtype=bool)
-    for k in range(out.shape[1]):
-        digest = hashlib.blake2b(out[:, k].tobytes(), digest_size=8).hexdigest()
+    # Bit-identical columns, checked on raw finite values + their mask so no
+    # imputation is needed to recognise them. The extractor writes the same
+    # value four times for single-peak descriptors (bpm_histogram_*_peak_*
+    # max/mean/median/min), which is 18 columns holding 6 values.
+    seen, duplicate = {}, np.zeros(len(names), dtype=bool)
+    for k, name in enumerate(names):
+        if not keep[k]:
+            continue
+        vals = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
+        finite = np.isfinite(vals)
+        digest = hashlib.blake2b(
+            finite.tobytes() + vals[finite].tobytes(), digest_size=8
+        ).hexdigest()
         if digest in seen:
             duplicate[k] = True
         else:
             seen[digest] = k
-    out = out[:, ~duplicate]
-    dropped += [n for n, d in zip(kept, duplicate) if d]
-    kept = [n for n, d in zip(kept, duplicate) if not d]
+    keep &= ~duplicate
+
+    # Only now, for the columns actually kept, fill missing cells with the
+    # column median (robust to the heavy tails of AB descriptors).
+    kept = [n for n, k in zip(names, keep) if k]
+    dropped = [n for n in all_names if n not in set(kept)]
+    out = np.empty((rows, len(kept)), dtype=np.float32)
+    non_finite_kept = 0
+    for j, name in enumerate(kept):
+        k = names.index(name)
+        non_finite_kept += int(undefined[k])
+        vals = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float32)
+        finite = np.isfinite(vals)
+        if not finite.all():
+            fill = float(np.median(vals[finite]))
+            vals = np.where(finite, vals, fill)
+        out[:, j] = vals
 
     np.save(config.PREP / "pool" / "lowlevel.f32.npy", out)
     meta["lowlevel"] = {
         "columns": kept,
         "dropped": dropped,
         "non_finite": int(undefined.sum()),
-        "constant_or_provenance": int(dead.sum()),
+        "non_finite_kept": non_finite_kept,
+        "constant_or_provenance": int(dead.sum()) + len(provenance_dropped),
         "degenerate": int(degenerate.sum()),
         "duplicate": int(duplicate.sum()),
     }
     print(
-        f"  lowlevel: {len(kept)} of {len(names)} dims kept, {rows:,} tracks, "
-        f"{len(dropped)} dropped ({int(dead.sum())} constant/provenance, "
+        f"  lowlevel: {len(kept)} of {len(all_names)} dims kept, {rows:,} tracks, "
+        f"{len(dropped)} dropped ({int(dead.sum()) + len(provenance_dropped)} constant/provenance, "
         f"{int(degenerate.sum())} degenerate, {int(duplicate.sum())} duplicate), "
-        f"{int(undefined.sum()):,} non-finite values filled",
+        f"{non_finite_kept:,} non-finite values filled in kept dims "
+        f"({int(undefined.sum()):,} total before dropping)",
         flush=True,
     )
 
@@ -616,11 +619,31 @@ def main() -> None:
                 np.asarray(np.load(tr / "ctx_pool.i32.npy", mmap_mode="r")).ravel(),
             ]
         )
-        ids = np.unique(ids[ids >= 0])[::10]
-        sample = np.asarray(ll[ids], dtype=np.float64)
-        meta["lowlevel_mean"] = sample.mean(0).tolist()
-        meta["lowlevel_std"] = np.maximum(sample.std(0), 1e-6).tolist()
-        print(f"  lowlevel normalisation over {len(ids):,} train tracks", flush=True)
+        ids = np.unique(ids[ids >= 0])
+        stride = max(1, len(ids) // 200_000)
+        sample = np.asarray(ll[ids[::stride]], dtype=np.float64)
+        # Robust scaling: median centre and q84-q16 spread (normal-equivalent
+        # sigma). Heavy-tailed AB descriptors (barkbands kurtosis etc.) have
+        # extreme outliers that make mean/std collapse the useful range.
+        q16, q50, q84 = np.percentile(sample, [16, 50, 84], axis=0)
+        center = q50
+        scale = q84 - q16
+        bad = ~np.isfinite(scale) | (scale <= 1e-6)
+        if bad.any():
+            q01, q99 = np.percentile(sample[:, bad], [1, 99], axis=0)
+            scale[bad] = q99 - q01
+        bad = ~np.isfinite(scale) | (scale <= 1e-6)
+        if bad.any():
+            scale[bad] = sample[:, bad].std(0)
+        scale = np.maximum(scale, 1e-6)
+        meta["lowlevel_mean"] = center.tolist()
+        meta["lowlevel_std"] = scale.tolist()
+        meta["lowlevel_scaling"] = "median-q84q16-v1"
+        print(
+            f"  lowlevel robust normalisation over {len(sample):,} train tracks "
+            "(median / q84-q16)",
+            flush=True,
+        )
 
     (config.PREP / "meta.json").write_text(json.dumps(meta, indent=1))
     (config.PREP / "artists.json").write_text(json.dumps({"artists": artists}))

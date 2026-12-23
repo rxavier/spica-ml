@@ -5,15 +5,16 @@ https://huggingface.co/datasets/rxavier/spica-transitions
 
 This document describes how the intermediate files are produced.
 
-Sources are **KEXP**, **Deezer editorial playlists**, **BBC radio** (6 Music,
-Radio 1, Radio 2), **WXYC** (Chapel Hill college radio), **ABC** (Triple J,
-Double J), **NTS** (DJ shows with offset-timestamped tracklists), **WMBR** (MIT
-freeform), **WFMU** (US freeform), **KSDS** (jazz/blues), **BFFM**, the Swiss
-public stations **SRF 1 / SRF 3 / SRF Virus**, 13 **NPR Cadence** stations
-(WBGO, Jazz24, KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT, WEAA, KPR, WDET, The
-North 103.3) and 13 **Spinitron** community stations (mostly bop/blues/world).
-BBC 1Xtra and the Asian Network use the same route but were rejected on measured
-yield, as was the rest of the candidate list;
+Sources are **KEXP**, **BBC radio** (6 Music, Radio 1, Radio 2), **WXYC**
+(Chapel Hill college radio), **ABC** (Triple J, Double J), **NTS** (DJ shows
+with offset-timestamped tracklists), **WMBR** (MIT freeform), **WFMU** (US
+freeform), **KSDS** (jazz/blues), **BFFM**, the Swiss public stations
+**SRF 1 / SRF 3 / SRF Virus**, 12 **NPR Cadence** stations (WBGO,
+KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT, WEAA, KPR, WDET, The North 103.3) and
+13 **Spinitron** community stations (mostly bop/blues/world).
+**Deezer** and **Jazz24** were removed as non-DJ/editorial sources in the
+2026-12-23 rebuild. BBC 1Xtra and the Asian Network use the same route but were
+rejected on measured yield, as was the rest of the candidate list;
 [`docs/scrape-attempts.md`](docs/scrape-attempts.md) has the evidence.
 
 The Current is not part of the dataset: it is a tight rotation (28k distinct
@@ -399,10 +400,10 @@ Fingerprint of the current build — compare after a rebuild:
 
 | | |
 |---|---:|
-| catalogue (`output/features/tracks.parquet`) | 1,091,481 rows x 668 columns (527 `ll_`, 133 vectors) |
-| catalogue rows with a year | 1,050,758 |
-| feature transitions | 2,318,026 |
-| context rows | 2,318,026 (train 1,624,446 / val 464,106 / test 229,474) |
+| catalogue (`output/features/tracks.parquet`) | 1,299,103 rows x 668 columns (527 `ll_`, 133 vectors) |
+| catalogue rows with a year | 1,265,771 |
+| feature transitions | 3,664,711 |
+| context rows | 3,664,711 (train 2,567,166 / val 733,242 / test 364,303) |
 
 Canonical copies on the server: `data/data/output/{features,context}` for the
 tables, and the training arrays at `$SPICA_PREP`
