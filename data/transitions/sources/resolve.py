@@ -136,34 +136,33 @@ def resolve(path, memory_limit: str = "3GB", threads: int = 2) -> dict:
             FROM src"""
     )
     disambig_path = config.MB_DIR / "derived" / "key_resolution.parquet"
-    use_disambig = "station" in cols and disambig_path.exists()
-    if use_disambig:
-        con.execute(
-            f"""CREATE TEMP TABLE disambig AS
-                SELECT source, a0, t0, new_mbid FROM read_parquet('{disambig_path}')"""
+    if not disambig_path.exists():
+        raise FileNotFoundError(
+            f"{disambig_path} is required for MBID resolution; "
+            "run `python -m data.common.mb.disambiguate build` first"
         )
+    if "station" not in cols:
+        raise ValueError("source plays must carry a station column for key resolution")
+    con.execute(
+        f"""CREATE TEMP TABLE disambig AS
+            SELECT source, a0, t0, new_mbid FROM read_parquet('{disambig_path}')"""
+    )
 
     # A source that already carries MBIDs (KEXP gets recording_id from its API)
     # must keep them: those are authoritative, our key matching is a fallback.
-    base = "coalesce(s.mbid, k.mbid)" if "mbid" in cols else "k.mbid"
-    if use_disambig:
-        resolved = (
-            "coalesce(s.mbid, kr.new_mbid, k.mbid)"
-            if "mbid" in cols
-            else "coalesce(kr.new_mbid, k.mbid)"
-        )
-        join_disambig = """LEFT JOIN disambig kr
-            ON kr.source = s.station AND kr.a0 = s.a0 AND kr.t0 = s.t0"""
-    else:
-        resolved = base
-        join_disambig = ""
+    resolved = (
+        "coalesce(s.mbid, kr.new_mbid, k.mbid)"
+        if "mbid" in cols
+        else "coalesce(kr.new_mbid, k.mbid)"
+    )
     tmp = f"{path}.resolved"
     con.execute(
         f"""COPY (
               SELECT s.* EXCLUDE (a0, t0, t1, a1, a2), {resolved} AS mbid
               FROM src2 s
               LEFT JOIN keymap k USING (a0, t0, t1, a1, a2)
-              {join_disambig}
+              LEFT JOIN disambig kr
+                ON kr.source = s.station AND kr.a0 = s.a0 AND kr.t0 = s.t0
             ) TO '{tmp}' (FORMAT PARQUET)"""
     )
     con.close()
