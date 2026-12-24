@@ -6,9 +6,10 @@ MusicBrainz recording index in sequential passes — unique ISRC, then exact pai
 then title with its bracketed suffixes stripped, then the first credited artist,
 then the artist before ` & ` — writes `mbid` back into the source parquet, and
 then `fetch_ab(path)` pulls AcousticBrainz for the MBIDs the cache has never
-seen. When the release-aware tables built by `data.common.mb.disambiguate`
-exist, their unambiguous candidate wins over the lexicographic fallback for the
-key; exact/title/artist passes still provide the baseline for keys outside that
+seen. The release-aware tables built by `data.common.mb.disambiguate` are
+required: resolution refuses to run without `derived/key_resolution.parquet`,
+whose unambiguous candidate wins over the lexicographic fallback for the key;
+exact/title/artist passes still provide the baseline for keys outside that
 table, and remix titles never use the bracket-stripping passes.
 
 Doing it here, rather than in a stage after the merge, means resolution and the
