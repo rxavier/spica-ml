@@ -10,7 +10,12 @@ scope, and several otherwise good sources died on it.
 | source | what we got | caveats |
 |---|---|---|
 | **Spinitron** | 13 stations, 7.67M plays after filtering | machine-written ledgers (`automated`); generic-titled blocks dropped at build |
-| **WFMU** | 20,588 shows, 889k plays, 2009–2026 | parsed at fetch time; show pages not cached (~330 KB each) |
+| **WFMU** | 136,026 shows cached (125,076 non-empty), 3.96M plays, 2000–2026 | direct show listings recovered ~105k shows plus legacy pre-2017 year pages; parsed at fetch time |
+| **WREK** | 7,053 days, 1.36M plays, 2005–2024 | frozen old-site mirror; format/label kept; 95 outage days absent |
+| **Confessor (WPFW, WSLR)** | 743,761 plays / 30,684 airings, 2014–2021 | WPFW from 2014, WSLR from 2016; show blocks split; `Show Start / Talk` cut |
+| **WUVT** | 29,664 sets / 739,207 plays, 2008–2021 | exact UTC start times; Automation sets dropped; 109 missing archive dates |
+| **Echoes** | 3,321 programmes / 71,512 plays, 2010–2021 | WP REST archive; half-hour segments split at breaks |
+| **Hearts of Space** | 1,153 programmes / 12,763 plays, 1983–2021 | JSON API; true silence gaps from start+duration |
 | **Cadence** (WBGO, Jazz24, WYEP) | 1.03M plays, 14,452 episodes | ~2-year rolling window: a one-off fill, not a backfill |
 | **ABC Double J** | 1.58M plays, 2014–2026 | same API as Triple J, keyed per station since |
 | **WMBR** | 60,363 playlists, 1.27M plays, 1984–2026 | no durations; start-to-start window, beds tagged `BED` |
@@ -24,13 +29,19 @@ number that decided every accept/reject below.
 
 | source | yield /100 |
 |---|---|
+| Hearts of Space | 13.08 |
+| WUVT | 12.61 |
 | Spinitron WQSV | 10.7 |
+| Echoes | 10.17 |
+| WSLR (Confessor) | 8.25 |
 | WMBR | 8.17 |
 | Cadence WBGO | 7.26 |
 | Spinitron WEVL | 6.6 |
+| WREK | 6.16 |
 | Spinitron KUAA | 6.0 |
-| WFMU | 5.40 |
+| WFMU (full archive) | 5.05 |
 | ABC Double J | 4.18 |
+| WPFW (Confessor) | 3.78 |
 | ABC Triple J | 2.35 |
 | Cadence WWOZ | 2.46–4.04 |
 | BBC 1Xtra | 1.27 |
@@ -41,6 +52,28 @@ number that decided every accept/reject below.
 The ceiling is AB itself: it stopped ingesting in 2022, so a source whose
 catalogue is mostly post-2022 new releases cannot reach the older sources no
 matter how clean its playlists are.
+
+## Second hunt — December 2026
+
+After the clean_v2 rebuild, a fresh hunt covering four areas (European
+broadcasters, community/college radio, syndicated programmes, playlist platforms)
+produced six usable additions: **WREK** (WREK was already probed), **Confessor**
+(WPFW + WSLR), **WUVT**, **Echoes**, **Hearts of Space**, and the **WFMU** full
+archive expansion (105k missing shows recovered from direct program-page show
+listings; yield 5.05/100 over 3.96M plays). Measured full-corpus yields are in
+the table above; Echoes and Hearts of Space are syndicated-programme archives,
+so cross-check duplicate airings against station logs before training if a
+station relay is later added.
+
+Piloted but not built: **American Routes** (2000–2021, order-only; 6.96/100
+excluding beds, ~1.8k usable transitions estimated; small and fiddly),
+**Polish Radio Trójka** (Dalet API verified 2015/2018; Polish surname-first
+artist strings risk low MB resolution), **Relisten.nl/.be** (second-level
+timestamps; third-party; broad station logs need filtering). **WDAV** and the
+classical Cadence channels were skipped (classical resolution/AB failure).
+**Spinitron** was parked after repeated 429s; KBCS/WECI/KMNO feeds are cached
+but playlists remain blocked. The Current, KCRW, WFMT, TuneGenie and WXDU remain
+blocked/duplicated/excluded.
 
 ## What failed, and why
 

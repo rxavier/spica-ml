@@ -28,13 +28,14 @@ Modules are run from the repository root as `data.*` and `train.*` packages.
 Intermediate datasets and their producers: [`DATASETS.md`](DATASETS.md).
 Training results and the run leaderboard: [`train/ranker/RESULTS.md`](train/ranker/RESULTS.md).
 
-Sources in the dataset (40 total) are **KEXP**, **BBC Radio**
+Sources in the dataset (46 total) are **KEXP**, **BBC Radio**
 1 / 2 / 6 Music, **WXYC**, **ABC** (Triple J and Double J), **NTS**, **WMBR**,
-**WFMU**, **KSDS**, **BFFM**, **SRF 1 / SRF 3 / SRF Virus**, 12 NPR Cadence
-stations and 13 Spinitron community stations. **Deezer** editorial playlists and
-**Jazz24** are excluded as non-DJ/editorial sources; The Current was also dropped
-for its rotation (22% cost on KEXP and 42% on Deezer in evaluation). What was
-tried and rejected, with the measured yield that decided it, is in
+**WFMU** (full 2000–2026 archive), **KSDS**, **WREK**, **WPFW**, **WSLR**,
+**WUVT**, **Echoes**, **Hearts of Space**, **BFFM**, **SRF 1 / SRF 3 / SRF Virus**,
+12 NPR Cadence stations and 13 Spinitron community stations. **Deezer** editorial
+playlists and **Jazz24** are excluded as non-DJ/editorial sources; The Current was
+also dropped for its rotation (22% cost on KEXP and 42% on Deezer in evaluation).
+What was tried and rejected, with the measured yield that decided it, is in
 [`docs/scrape-attempts.md`](docs/scrape-attempts.md).
 
 ## Environments

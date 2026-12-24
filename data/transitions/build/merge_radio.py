@@ -18,10 +18,11 @@ the station's window:
 
 Idempotent: any existing radio rows are dropped before appending.
 
-Memory: the plays are streamed from DuckDB in play order and processed one
-airing at a time; new transitions are written to parquet parts rather than held
-as a list of dicts. Only the new track catalogue is kept in memory, because
-`genres_for` is a Python lookup.
+Memory: the ordered plays are spilled by DuckDB to a temp parquet and read
+back in Polars batches, so the 35M-row join is never held in memory at once;
+new transitions are written to parquet parts rather than held as a list of
+dicts. Only the new track catalogue is kept in memory, because `genres_for` is
+a Python lookup.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from itertools import groupby
 import polars as pl
 
 from data.common import config
-from data.common.helpers import genres_for, k
+from data.common.helpers import clear_caches, genres_for, k
 
 OUT = config.DATASET
 GAP = {
@@ -110,6 +111,22 @@ GAP = {
     # WFMU offsets are into the archive MP3, so gaps are real; the window has
     # to admit long avant/ambient tracks but cut DJ talk between them.
     "wfmu": (0, 900),
+    # WREK publishes minute start times only; measured strict yield peaks with
+    # a 0-900 s start-to-start window (97.5% of gaps pass; long freeform tracks).
+    "wrek": (0, 900),
+    # Confessor (WPFW / WSLR) logs minute clock times, no durations; measured
+    # strict yield was 6.03/100 at 0-600 s (and 9.40 for WSLR alone).
+    "wpfw": (0, 600),
+    "wslr": (0, 600),
+    # WUVT publishes exact start timestamps (start-to-start, no durations);
+    # the measured window peaks around 0-900 s (11.9 usable per 100 plays).
+    "wuvt": (0, 900),
+    # Echoes publishes half-hour programme offsets; strict yield measured
+    # 9.24/100 at 0-600 and 9.41/100 at 0-900.
+    "echoes": (0, 900),
+    # Hearts of Space publishes start positions + durations, giving a true
+    # silence gap; measured 12.07/100 at the BBC-style (-2, 120) window.
+    "hos": (-2, 120),
 }
 # Sources that have been measured and rejected. They are excluded from the plays
 # as they are read (so nothing new is built) and from the "kept" rows (so
@@ -150,6 +167,11 @@ PLAYS = [
     config.BFFM_DIR / "plays.parquet",
     config.SRG_DIR / "plays.parquet",
     config.WFMU_DIR / "plays.parquet",
+    config.WREK_DIR / "plays.parquet",
+    config.CONFESSOR_DIR / "plays.parquet",
+    config.WUVT_DIR / "plays.parquet",
+    config.ECHOES_DIR / "plays.parquet",
+    config.HOS_DIR / "plays.parquet",
 ]
 
 COLS = (
@@ -170,10 +192,9 @@ COLS = (
 
 
 def _is_placeholder(r: dict) -> bool:
-    return (
-        (r.get("artist") or "").strip().lower() == "unknown artist"
-        and (r.get("title") or "").strip().lower() == "unknown track"
-    )
+    return (r.get("artist") or "").strip().lower() == "unknown artist" and (
+        r.get("title") or ""
+    ).strip().lower() == "unknown track"
 
 
 def runs(rows: list[dict], station: str) -> list[list[dict]]:
@@ -229,11 +250,15 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
         )
 
     excluded = ", ".join(repr(x) for x in EXCLUDED)
-    cur = con.execute(f"""
-      SELECT {", ".join(COLS)} FROM read_parquet(
-        [{", ".join(repr(p) for p in available)}], union_by_name=true)
-      WHERE station NOT IN ({excluded})
-      ORDER BY station, airdate, pid, position""")
+    ordered = config.TMP / "merge_radio_ordered.parquet"
+    con.execute(f"""
+      COPY (
+        SELECT {", ".join(COLS)} FROM read_parquet(
+          [{", ".join(repr(p) for p in available)}], union_by_name=true)
+        WHERE station NOT IN ({excluded})
+        ORDER BY station, airdate, pid, position
+      ) TO '{ordered}' (FORMAT PARQUET)""")
+    con.close()
 
     # Only the distinct ids are held in memory: the rows themselves go out to
     # parquet parts as they are found, because a dict of full track dicts is a
@@ -317,11 +342,8 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
 
     # stream in play order; only a batch plus the trailing partial airing is held
     pending: list[dict] = []
-    while True:
-        batch = cur.fetchmany(100_000)
-        if not batch:
-            break
-        pending.extend(dict(zip(COLS, r)) for r in batch)
+    for batch in pl.scan_parquet(ordered).select(COLS).collect_batches(chunk_size=100_000):
+        pending.extend(batch.iter_rows(named=True))
         last = (pending[-1]["station"], pending[-1]["airdate"], pending[-1]["pid"])
         cut = len(pending)
         while (
@@ -335,10 +357,15 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
         pending = pending[cut:]
     process(pending)
     write_trans()
-    con.close()
+    ordered.unlink()
 
     write_tracks()
     print(f"radio: {seq_count:,} sequences, {len(seen_ids):,} distinct tracks", flush=True)
+    seen_ids.clear()
+    clear_caches()
+    import gc
+
+    gc.collect()
 
     # keep the sources that are not rebuilt from plays (kexp/deezer)
     gap_list = ", ".join(repr(s) for s in (*GAP, *EXCLUDED))
@@ -364,11 +391,21 @@ def run(memory_limit: str = "2GB", threads: int = 2) -> None:
     for p in [kept_tracks, kept_trans, *track_parts, *trans_parts]:
         p.unlink()
 
-    tracks = pl.read_parquet(OUT / "tracks.parquet", columns=["source"])
-    trans = pl.read_parquet(OUT / "transitions.parquet", columns=["source"])
-    print(f"assembled: tracks {tracks.height:,} | transitions {trans.height:,}")
-    print(tracks.group_by("source").len().sort("source"), flush=True)
-    print(trans.group_by("source").len().sort("source"), flush=True)
+    con = connect(memory_limit, threads)
+    tracks = con.execute(
+        f"""SELECT source, count(*) AS n FROM read_parquet('{OUT / "tracks.parquet"}')
+            GROUP BY 1 ORDER BY 1"""
+    ).fetchall()
+    trans = con.execute(
+        f"""SELECT source, count(*) AS n FROM read_parquet('{OUT / "transitions.parquet"}')
+            GROUP BY 1 ORDER BY 1"""
+    ).fetchall()
+    con.close()
+    print(
+        f"assembled: tracks {sum(n for _, n in tracks):,} | transitions {sum(n for _, n in trans):,}"
+    )
+    print("tracks by source", tracks, flush=True)
+    print("transitions by source", trans, flush=True)
 
 
 if __name__ == "__main__":

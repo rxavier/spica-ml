@@ -75,17 +75,29 @@ ROW = re.compile(r'<tr id="sp-(\d+)" class="spin-item" data-spin="([^"]*)"', re.
 CLOCK = re.compile(r'<td class="spin-time">\s*(?:<a[^>]*>)?([^<]+)', re.S)
 
 
-async def _get(client: httpx.AsyncClient, url: str) -> str | None:
+class Blocked(Exception):
+    """The site started refusing requests (403/429): stop the crawl at once."""
+
+    def __init__(self, status: int):
+        super().__init__(status)
+        self.status = status
+
+
+async def _get(client: httpx.AsyncClient, url: str, stop_on_block: bool = False) -> str | None:
     for attempt in range(4):
         try:
             r = await client.get(url)
             if r.status_code == 404:
                 return None
+            if stop_on_block and r.status_code in (403, 429):
+                raise Blocked(r.status_code)
             if r.status_code in (403, 429) or r.status_code >= 500:
                 await asyncio.sleep(min(30, 2**attempt))
                 continue
             r.raise_for_status()
             return r.text
+        except Blocked:
+            raise
         except Exception:
             if attempt == 3:
                 return None
@@ -95,12 +107,20 @@ async def _get(client: httpx.AsyncClient, url: str) -> str | None:
 
 async def _pool(items, fn, concurrency: int):
     it = iter(items)
+    tasks = []
 
     async def worker():
         for x in it:
             await fn(x)
 
-    await asyncio.gather(*(worker() for _ in range(concurrency)))
+    tasks = [asyncio.create_task(worker()) for _ in range(concurrency)]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
 
 
 def _windows(start: str, end: str):
@@ -151,6 +171,7 @@ async def fetch(
     every_station: bool = False,
     skip_generic: bool = False,
     delay: float = 0.0,
+    stop_on_block: bool = False,
 ) -> None:
     conn = spinitron_store.connect()
     limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
@@ -169,12 +190,13 @@ async def fetch(
                 cached = conn.execute(
                     "select body from feeds where station=? and window_start=?", key
                 ).fetchone()
-                if cached and not refresh:
+                if cached and cached["body"] and not refresh:
                     body = cached["body"]
                 else:
                     body = await _get(
                         client,
                         f"{BASE}/{station}/calendar-feed?timeslot=30&start={w_start}&end={w_end}",
+                        stop_on_block=stop_on_block,
                     )
                     if body and _valid_json(body):
                         with conn:
@@ -227,7 +249,7 @@ async def fetch(
                 url = f"{BASE}/{station}/pl/{pl_id}"
                 if delay:
                     await asyncio.sleep(delay)
-                text = await _get(client, url)
+                text = await _get(client, url, stop_on_block=stop_on_block)
                 if text is None:
                     page_fail[0] += 1
                 else:
@@ -519,21 +541,30 @@ def main() -> None:
         help="seconds to wait before each playlist request; the site starts "
         "429ing above roughly 1-2 requests/second",
     )
+    ap.add_argument(
+        "--stop-on-block",
+        action="store_true",
+        help="abort the crawl as soon as the site returns 403/429",
+    )
     args = ap.parse_args()
     if args.step == "fetch":
-        asyncio.run(
-            fetch(
-                args.start,
-                args.end,
-                tuple(args.stations),
-                args.concurrency,
-                args.refresh,
-                args.metal_only,
-                args.all_stations,
-                args.skip_generic,
-                args.delay,
+        try:
+            asyncio.run(
+                fetch(
+                    args.start,
+                    args.end,
+                    tuple(args.stations),
+                    args.concurrency,
+                    args.refresh,
+                    args.metal_only,
+                    args.all_stations,
+                    args.skip_generic,
+                    args.delay,
+                    args.stop_on_block,
+                )
             )
-        )
+        except Blocked as e:
+            print(f"BLOCKED: HTTP {e.status} — stopping crawl", flush=True)
     elif args.step == "compact":
         compact()
     else:

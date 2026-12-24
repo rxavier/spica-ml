@@ -10,22 +10,30 @@ from data.common import config
 
 PAT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _MAPS = None
+_RG = None
 
 
 def k(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
+def _recording_genres():
+    """Recording-MBID -> genres; only loaded when a caller passes an MBID."""
+    global _RG
+    if _RG is None:
+        _RG = {
+            r["mbid"]: (r["genres"] or [])
+            for r in pl.read_parquet(config.MB_DIR / "recording_genres_full.parquet").iter_rows(
+                named=True
+            )
+        }
+    return _RG
+
+
 def _maps():
     global _MAPS
     if _MAPS is not None:
         return _MAPS
-    rg = {
-        r["mbid"]: (r["genres"] or [])
-        for r in pl.read_parquet(config.MB_DIR / "recording_genres_full.parquet").iter_rows(
-            named=True
-        )
-    }
     ag = pl.read_parquet(config.MB_DIR / "artist_genres_alias_full.parquet")
     canon = pl.read_parquet(config.MB_DIR / "artist_genres_full.parquet")
     by_mbid = {}
@@ -46,16 +54,25 @@ def _maps():
         if key not in by_name or votes > by_votes.get(key, -1):
             by_name[key] = r["genres"] or []
             by_votes[key] = votes
-    _MAPS = (rg, by_mbid, by_name)
+    _MAPS = (by_mbid, by_name)
     return _MAPS
 
 
+def clear_caches():
+    """Drop the genre maps after a bulk build so the next stage gets the RAM."""
+    global _MAPS, _RG
+    _MAPS = None
+    _RG = None
+
+
 def genres_for(artist=None, mbid=None, artist_ids=None):
-    rg, by_mbid, by_name = _maps()
+    by_mbid, by_name = _maps()
     gs, how = [], "unknown"
-    if mbid and mbid in rg:
-        gs = rg[mbid]
-        how = "recording_mbid"
+    if mbid:
+        rg = _recording_genres()
+        if mbid in rg:
+            gs = rg[mbid]
+            how = "recording_mbid"
     if not gs and artist_ids:
         for a in PAT.findall(artist_ids or ""):
             if a in by_mbid:

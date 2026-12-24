@@ -21,6 +21,11 @@ SR_DIR = DATA / "sr"
 BFFM_DIR = DATA / "bffm"
 SRG_DIR = DATA / "srg"
 WFMU_DIR = DATA / "wfmu"
+WREK_DIR = DATA / "wrek"
+CONFESSOR_DIR = DATA / "confessor"
+WUVT_DIR = DATA / "wuvt"
+ECHOES_DIR = DATA / "echoes"
+HOS_DIR = DATA / "hos"
 # The 527 numeric lowlevel descriptors, keyed by MBID; joined into the catalogue
 # by build_features. This is the only AB level the model consumes, and the only
 # one the build ships.

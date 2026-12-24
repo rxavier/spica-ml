@@ -8,10 +8,13 @@ This document describes how the intermediate files are produced.
 Sources are **KEXP**, **BBC radio** (6 Music, Radio 1, Radio 2), **WXYC**
 (Chapel Hill college radio), **ABC** (Triple J, Double J), **NTS** (DJ shows
 with offset-timestamped tracklists), **WMBR** (MIT freeform), **WFMU** (US
-freeform), **KSDS** (jazz/blues), **BFFM**, the Swiss public stations
-**SRF 1 / SRF 3 / SRF Virus**, 12 **NPR Cadence** stations (WBGO,
-KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT, WEAA, KPR, WDET, The North 103.3) and
-13 **Spinitron** community stations (mostly bop/blues/world).
+freeform, 2000–2026), **KSDS** (jazz/blues), **WREK** (Georgia Tech freeform),
+**WPFW** and **WSLR** (Confessor community logs), **WUVT** (Virginia Tech),
+**Echoes** (ambient/world/electronic programme), **Hearts of Space** (ambient
+programme), **BFFM**, the Swiss public stations **SRF 1 / SRF 3 / SRF Virus**,
+12 **NPR Cadence** stations (WBGO, KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT,
+WEAA, KPR, WDET, The North 103.3) and 13 **Spinitron** community stations
+(mostly bop/blues/world).
 **Deezer** and **Jazz24** were removed as non-DJ/editorial sources in the
 2026-12-23 rebuild. BBC 1Xtra and the Asian Network use the same route but were
 rejected on measured yield, as was the rest of the candidate list;
@@ -50,6 +53,11 @@ AcousticBrainz API/data
         -> source/bbc/         ordered programme tracklists (segments.json)
         -> source/wmbr/        freeform show playlists (TrackBlaster HTML)
         -> source/wfmu/        freeform show playlists (archive timestamps)
+        -> source/wrek/        WREK daily archive (old-site playlist mirror)
+        -> source/confessor/   WPFW / WSLR daily playlists
+        -> source/wuvt/        WUVT date/set archive (exact timestamps)
+        -> source/echoes/      Echoes programme posts (WordPress track tables)
+        -> source/hos/         Hearts of Space programme API
         -> source/spinitron/   community station logs (bop, blues, world)
         -> source/<name>/plays.parquet  built plays, each carrying its resolved mbid
            (sources.resolve resolves distinct keys and fetches the AB delta)
@@ -193,10 +201,12 @@ catalogue from this tree produces `ll_*` only.
 
 - Producer: `sources.wfmu fetch` then `sources.wfmu build`
 - Input: server-rendered pages: `/playlists` (program aliases),
-  `/playlists/<ALIAS><YEAR>` (that year's show ids) and `/playlists/shows/<id>`
-  (the songs table). Covers WFMU and its three streams (Give the Drummer Radio,
-  Sheena's Jungle Room, Rock'n'Soul Ichiban)
-- Output: 888,968 plays over 19,986 shows, 2009–2026
+  `/playlists/<ALIAS>` (direct show listings, plus year pages for legacy
+  programs) and `/playlists/shows/<id>` (the songs table). Covers WFMU and its
+  three streams (Give the Drummer Radio, Sheena's Jungle Room, Rock'n'Soul
+  Ichiban)
+- Output: 3,962,843 plays over 125,076 non-empty shows, 2000–2026 (136,026
+  cached show pages including empty/automation days)
 - Each row carries an **approximate offset into the archive MP3**, so `gap_next`
   is start-to-start on a real clock and dead air between tracks is cut by the
   assembled window, [0, 900] s. A show with no archive MP3 has no offsets: its
@@ -204,8 +214,12 @@ catalogue from this tree produces `ll_*` only.
 - `Music behind DJ: <artist>` beds are dropped, as are rows with no artist or
   title
 - No ISRC or MBID; resolution is the artist/title join
-- Show pages are parsed at fetch time and not cached (~330 KB each, and the
-  archive is a few hundred thousand shows)
+- `fetch` follows direct `/playlists/shows/<id>` links from program pages (most
+  programs have no year pages; this recovered ~105k shows) plus pre-2017 year
+  pages for legacy programs. Parsed plays are stored incrementally in
+  `wfmu/wfmu.sqlite`; show pages are not cached
+- `build` streams SQLite plays to parquet in 100k-row batches (not a giant
+  Python dict list)
 
 ### `source/spinitron/plays.parquet`
 
@@ -234,6 +248,70 @@ Measured yield (two independent months of 2024, strict adjacency): WQSV **10.7
 usable transitions per 100 plays**, WEVL 6.6, KUAA 6.0. Hip-hop/R&B stations run
 at 0.6-0.9 and are not worth ingesting. The full table is in
 [`docs/scrape-attempts.md`](docs/scrape-attempts.md).
+
+### `source/wrek/plays.parquet`
+
+- Producer: `sources.wrek fetch` then `sources.wrek build`
+- Input: `old.wrek.org/playlist/` frozen HTTrack mirror: one HTML page per day
+  (`index<md5(timestamp=ts)[:4]>.html?timestamp=<ts>`, ts advancing by 86400)
+- Output: 1,364,317 plays over 7,053 days, 2005-01-01 → 2024-07-27 (95 outage
+  days absent); WREK 91.1 Atlanta freeform
+- Page rows are newest-first; reversed to chronological order per day. Fields:
+  clock minute, title, artist, album, format (station genre bucket), label
+- No durations: `gap_next` is start-to-start in seconds; assembled window
+  `[0, 900]` s (minute clock; 97.5% of gaps pass)
+- No ISRC/MBID; resolution is the artist/title join
+- Cached verbatim in `wrek/wrek.sqlite` (one body per day)
+
+### `source/confessor/plays.parquet`
+
+- Producer: `sources.confessor fetch` then `sources.confessor build`
+- Input: POST `https://confessor.<host>/playlist/pl_daylist.php` with
+  `dte=MM/DD/YYYY` for WPFW (`wpfw`: 2014→2021) and WSLR (`wslr`: 2016→2021)
+- Output: 743,761 plays over 30,684 airings (WPFW 467,215 / 26,468; WSLR
+  276,546 / 15,042)
+- A day is split into `<div class="showName">` blocks; each block is its own
+  sequence (`pid = <airdate>#<block>`). Rows: minute clock, artist, song title,
+  album, label. `Show Start / Talk` rows and blank rows break adjacency
+- No durations: `gap_next` is start-to-start; assembled window `[0, 600]` s
+- Cached verbatim in `confessor/confessor.sqlite` (one day page per station-day)
+
+### `source/wuvt/plays.parquet`
+
+- Producer: `sources.wuvt fetch` then `sources.wuvt build`
+- Input: `wuvt.vt.edu/playlists/date/YYYY/M/D` (UTC day listing) → one HTML
+  page per DJ set `/playlists/set/<id>`; `Automation` sets are skipped
+- Output: 4,884 cached date pages; 29,664 human sets / 739,207 plays,
+  2008-04-30 → 2021-12-30 (109 archive dates missing)
+- Set rows carry exact UTC `<time datetime>` values; `gap_next` is
+  start-to-start, assembled window `[0, 900]` s. Fields: timestamp, artist,
+  track, album
+- `fetch` stores date pages plus parsed sets/plays in `wuvt/wuvt.sqlite`;
+  crawler uses a bounded worker pool (not 29k concurrent tasks)
+
+### `source/echoes/plays.parquet`
+
+- Producer: `sources.echoes fetch` then `sources.echoes build`
+- Input: WordPress REST `echoes.org/wp-json/wp/v2/posts` month windows, filtered
+  to `Echoes Program` posts carrying a playlist `<table>`
+- Output: 3,321 programme posts / 71,512 plays over 17,433 break-bounded
+  segments, 2010-01-05 → 2021-12-31
+- Table rows: half-hour start offset, artist, song, album. Breaks / segment
+  announcements / half-hour headers split sequences (`pid = <post_id>#<seg>`);
+  `gap_next` is start-to-start inside a segment, assembled window `[0, 900]` s
+- Cached in `echoes/echoes.sqlite` (`months`, `posts` bodies)
+
+### `source/hos/plays.parquet`
+
+- Producer: `sources.hos fetch` then `sources.hos build`
+- Input: `https://api.hos.com/api/v1/programs/browse?yearFrom=…&yearTo=…`
+  yearly indexes plus `/programs/<id>` details, with the public web-app Basic
+  token; 1990–2021 indexes (details reach back to 1983 via earliest `airDates`)
+- Output: 1,153 programmes / 12,763 plays, 1983-01-01 → 2021-12-31
+- Tracks sorted by `startPositionInStream`; fields include duration. `gap_next`
+  is the true silence gap `next_start - (start + duration)`, assembled window
+  `[-2, 120]` s; airdate is the earliest `airDates` entry
+- Cached in `hos/hos.sqlite` (year index bodies + programme JSON)
 
 ### `source/wxyc/plays.parquet`
 

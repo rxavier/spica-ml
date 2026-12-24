@@ -197,8 +197,11 @@ async def fetch(
         aliases = sorted({m[1] for m in ALIAS.findall(body)})
         print(f"aliases: {len(aliases):,}", flush=True)
 
-        # 1. program pages -> year links
+        # 1. program pages -> year links and direct show listings. Most
+        #    programs have no year pages anymore; their page lists every show
+        #    directly, which is where the bulk of the archive lives.
         years: dict[str, list[str]] = {}
+        wanted: dict[str, str] = {}
         for alias in aliases:
             cached = conn.execute(
                 "select body from program_years where alias=? and year='' ", (alias,)
@@ -206,17 +209,19 @@ async def fetch(
             page = cached["body"] if cached else await _get(client, f"{BASE}/playlists/{alias}")
             if not page:
                 continue
-            with conn:
-                conn.execute(
-                    "insert or replace into program_years values (?,?,?,?)",
-                    (alias, "", int(time.time()), page),
-                )
+            if not cached:
+                with conn:
+                    conn.execute(
+                        "insert or replace into program_years values (?,?,?,?)",
+                        (alias, "", int(time.time()), page),
+                    )
+            for sid in SHOW_ID.findall(page):
+                wanted.setdefault(sid, alias)
             ys = sorted({y for a, y in YEAR_LINK.findall(page) if a == alias})
             years[alias] = [y for y in ys if start_year <= int(y) <= end_year]
         print(f"programs with years in range: {len(years):,}", flush=True)
 
-        # 2. year pages -> show ids
-        wanted: dict[str, str] = {}
+        # 2. year pages -> show ids (legacy programs)
         for alias, ys in years.items():
             for y in ys:
                 key = (alias, y)
@@ -292,8 +297,8 @@ async def fetch(
     print(f"done: {done[0]:,} shows, {empties[0]:,} with no track rows", flush=True)
 
 
-def build() -> None:
-    """Write the parsed airplay log to wfmu/plays.parquet."""
+def build(memory_limit: str = "4GB", threads: int = 2, ab_concurrency: int = 8) -> None:
+    """Write the parsed airplay log to wfmu/plays.parquet in bounded batches."""
     conn = wfmu_store.connect()
     keys = (
         "station",
@@ -312,27 +317,49 @@ def build() -> None:
         "artist_mbid",
         "isrc",
     )
-    rows = [
-        dict(zip(keys, r))
-        for r in conn.execute(
-            "select 'wfmu', airdate, show_id, programme, position, offset, null, gap_next, "
-            "artist, title, album, release_year, null, null, null "
-            "from plays order by airdate, show_id, position"
-        )
-    ]
-    conn.close()
     out = config.WFMU_DIR / "plays.parquet"
-    pl.DataFrame(rows, infer_schema_length=None).write_parquet(out)
-    df = pl.read_parquet(out)
+    parts, buf, n = [], [], 0
+    for row in conn.execute(
+        "select 'wfmu', airdate, show_id, programme, position, offset, null, gap_next, "
+        "artist, title, album, release_year, null, null, null "
+        "from plays order by airdate, show_id, position"
+    ):
+        buf.append(dict(zip(keys, row)))
+        if len(buf) >= 100_000:
+            part = config.WFMU_DIR / f"part-{n:04d}.parquet"
+            pl.DataFrame(buf, infer_schema_length=None).write_parquet(part)
+            parts.append(part)
+            buf, n = [], n + 1
+    conn.close()
+    if buf:
+        part = config.WFMU_DIR / f"part-{n:04d}.parquet"
+        pl.DataFrame(buf, infer_schema_length=None).write_parquet(part)
+        parts.append(part)
+    if not parts:
+        print("no shows cached yet")
+        return
+    pl.scan_parquet([str(p) for p in parts]).sink_parquet(out)
+    for p in parts:
+        p.unlink()
+    df = (
+        pl.scan_parquet(out)
+        .select(
+            pl.len().alias("n"),
+            pl.col("pid").n_unique().alias("shows"),
+            pl.col("airdate").min().alias("first"),
+            pl.col("airdate").max().alias("last"),
+        )
+        .collect()
+    )
     print(
-        f"wrote {out}: {df.height:,} plays over {df['pid'].n_unique():,} shows, "
-        f"{df['airdate'].min()} .. {df['airdate'].max()}",
+        f"wrote {out}: {df['n'][0]:,} plays over {df['shows'][0]:,} shows, "
+        f"{df['first'][0]} .. {df['last'][0]}",
         flush=True,
     )
 
     from data.transitions.sources.resolve import finalize
 
-    finalize(out)
+    finalize(out, memory_limit, threads, ab_concurrency)
 
 
 def main() -> None:
@@ -344,11 +371,14 @@ def main() -> None:
     ap.add_argument("--end-year", type=int, default=None)
     ap.add_argument("--concurrency", type=int, default=CONCURRENCY)
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--memory-limit", default="4GB")
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--ab-concurrency", type=int, default=8)
     args = ap.parse_args()
     if args.step == "fetch":
         asyncio.run(fetch(args.start_year, args.end_year, args.concurrency, args.limit))
     else:
-        build()
+        build(args.memory_limit, args.threads, args.ab_concurrency)
 
 
 if __name__ == "__main__":
