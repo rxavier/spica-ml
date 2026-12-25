@@ -366,8 +366,12 @@ def _build_source_meta(con: duckdb.DuckDBPyConnection, der: Path) -> None:
 
 
 def _resolve_keys(con: duckdb.DuckDBPyConnection, der: Path, t0: float) -> None:
-    con.execute(f"CREATE TEMP TABLE sn AS SELECT DISTINCT source,a0,t0 FROM read_parquet('{der / 'source_numeric.parquet'}')")
-    con.execute(f"CREATE TEMP TABLE sa AS SELECT source,a0,t0,album_norm FROM read_parquet('{der / 'source_albums.parquet'}')")
+    con.execute(
+        f"""CREATE OR REPLACE TEMP TABLE sn AS SELECT DISTINCT source,a0,t0 FROM read_parquet('{der / 'source_numeric.parquet'}')"""
+    )
+    con.execute(
+        f"""CREATE OR REPLACE TEMP TABLE sa AS SELECT source,a0,t0,album_norm FROM read_parquet('{der / 'source_albums.parquet'}')"""
+    )
     con.execute(f"CREATE TEMP TABLE cand AS SELECT a0,t0,mbid FROM read_parquet('{der / 'ambiguous_candidates.parquet'}')")
     con.execute(f"CREATE TEMP TABLE rm AS SELECT * FROM read_parquet('{der / 'candidate_rec_meta.parquet'}')")
     con.execute(f"CREATE TEMP TABLE cr AS SELECT mbid,release_name,rg_name FROM read_parquet('{der / 'candidate_releases.parquet'}')")
