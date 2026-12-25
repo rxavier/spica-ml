@@ -1,5 +1,30 @@
 # Run leaderboard
 
+## Rebuilt 46-source corpus, December 2026: `clean_v3`
+
+Dataset rebuilt with the six new sources/expansions: WREK, full WFMU archive
+(2000–2026), Confessor (WPFW/WSLR), WUVT, Echoes and Hearts of Space; the 46
+source plays were re-resolved against the required release-aware
+`key_resolution.parquet`. Catalogue: **1,590,639 rows / 690,174 MBIDs** over
+46 sources; feature transitions/context **4,213,997** (train 2,952,038 /
+val 842,779 / test 419,180); AB parquets **1,075,987 MBIDs**.
+
+Same recipe as `clean_v2` (`d=256`, transformer, soft successors 1.0, timbre
+vectors, no artist/genre, batch 512, lr 4e-4, seed 0, 20 epochs). Selected on
+the 60k val subsample (best epoch-20 selection R@1 .0801 / NDCG@10 .1647);
+full-val and held-out test below.
+
+| run | full-val R@1 | hit@10 | MRR | NDCG@10 | macro R@1 | test R@1 |
+|---|---:|---:|---:|---:|---:|---:|
+| `clean_v2` (40 sources) | .07501 | .26471 | .14126 | .15683 | .08883 | .07257 |
+| **`clean_v3` (46 sources)** | **.07786** | **.27503** | **.14624** | **.16301** | .08818 | **.07563** |
+
+Held-out test: hit@5 .18980, hit@10 .27140, MRR .14351, NDCG@10 .15999
+(`clean_v2`: .18123 / .25979 / .13798 / .15306). Full-val/test R@1 gains are
++3.8% / +4.2% relative. Macro R@1 over the source set is slightly lower on val
+(.08818 vs .08883; 43 vs 38 sources reported) and +1.1% relative on test
+(.08445 vs .08350; 41 vs 37 sources).
+
 ## Rebuilt 40-source corpus, December 2026: `clean_v2`
 
 The dataset was rebuilt after dropping Deezer/Jazz24, removing NTS placeholders,
