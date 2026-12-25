@@ -1,18 +1,20 @@
 """Spica next-track ranker: the released model, and nothing else.
 
 One file plus ``model.safetensors`` and ``config.json`` is enough to score
-candidates. The checkpoint uses the Essentia low-level features plus the release
-year; it has a context transformer and no optional branches, so there are no
-feature flags here either.
+candidates. The checkpoint uses the Essentia low-level features, the 133-dim
+timbre vector block and the release year; it has a context transformer and no
+optional branches, so there are no feature flags here either.
 
 A track is a dict::
 
-    {"lowlevel": [...377 floats], "year": 1998}
+    {"lowlevel": [...377 floats], "vectors": [...133 floats], "year": 1998}
 
 ``lowlevel`` are the numeric low-level descriptors published by AcousticBrainz,
-in raw units — they are standardised here with the mean and standard deviation
-shipped in ``config.json``. ``year`` is the earliest official MusicBrainz release
-year, ``0`` when unknown.
+and ``vectors`` are the Essentia vector means (mfcc, gfcc, barkbands, erbbands,
+melbands), both in raw units — they are standardised here with the mean and
+standard deviation shipped in ``config.json``. ``vectors`` is required when the
+model's ``vector_dim`` is non-zero. ``year`` is the earliest official MusicBrainz
+release year, ``0`` when unknown.
 
 Usage::
 

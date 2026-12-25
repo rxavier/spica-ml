@@ -1,11 +1,11 @@
 """The published next-track ranker, as numpy.
 
-``rxavier/spica-ranker`` (MIT) is a 1.7M-parameter model that scores one track as the
-continuation of a short context. It uses the 377 low-level Essentia descriptors plus
-the release year; the 71 high-level classifier probabilities are deliberately not an
-input. This module is the whole forward pass without torch: the track
-encoder (used once per track by the analysis pass), the context transformer, the
-cross-attention head (used once per pick).
+``rxavier/spica-ranker`` (MIT) is a 1.8M-parameter model that scores one track as the
+continuation of a short context. It uses the 377 low-level Essentia descriptors, the
+133-dim timbre vector block and the release year; the 71 high-level classifier
+probabilities are deliberately not an input. This module is the whole forward pass
+without torch: the track encoder (used once per track by the analysis pass), the
+context transformer, the cross-attention head (used once per pick).
 
 Weights are the published ``model.safetensors`` plus ``config.json``. Nothing here
 downloads them; the caller points at a directory that holds both.

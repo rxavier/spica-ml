@@ -28,8 +28,8 @@ below.
 
 - `context/train.parquet`, `context/val.parquet`, `context/test.parquet` — the
   context groups, split 70/20/10, ids and metadata only
-- `features/tracks.parquet` — the catalogue: 1,299,103 source-recording rows
-  (599,541 distinct MBIDs), 668 columns (metadata + 527 lowlevel dims + 133 vector means)
+- `features/tracks.parquet` — the catalogue: 1,590,639 source-recording rows
+  (690,174 distinct MBIDs), 668 columns (metadata + 527 lowlevel dims + 133 vector means)
 - The 133 vector dims are **inside `features/tracks.parquet`**. The full
   240-column vector file is a build input and is not published: it duplicated
   those 133 and the remaining columns (HPCP/THPCP, chords, key, contrast) are not
@@ -40,7 +40,7 @@ below.
 `ctx_ids` and `pos_id` are catalogue `id`s, and features live only in the
 catalogue. Join **indices**, not vectors: map each id to its catalogue row once,
 then gather features per batch. Expanding the vectors inline would materialise
-1.3M x 660 floats (~3.4 GB) for the train split alone.
+1.6M x 660 floats (~4.2 GB) for the train split alone.
 
 ```python
 import polars as pl
@@ -61,7 +61,7 @@ ctx_pool = (
 pos_pool = train.select("pos_id").join(cat_ids, left_on="pos_id", right_on="id", how="left")
 ```
 
-That is ~1 s and ~900 MB: 2,567,166 rows, 4,563,348 context slots, no unmatched
+That is ~1 s and ~1 GB: 2,952,038 rows, 5,266,691 context slots, no unmatched
 ids. `ctx_pool` is a list of up to six integer positions into the catalogue.
 
 Read only the feature columns you need, once, and index it:
@@ -73,7 +73,7 @@ features = [
     if c.startswith(("ll_", "mfcc_", "gfcc_", "barkbands_", "erbbands_", "melbands_"))
 ]
 X = pl.read_parquet(f"{BASE}/features/tracks.parquet", columns=["id", *features])
-# 1,299,103 x 660 float32: about 3.4 GB resident
+# 1,590,639 x 660 float32: about 4.2 GB resident
 ```
 
 Rows hold between 1 and 6 context tracks (`ctx_len`); pad or slice to a fixed
@@ -83,15 +83,15 @@ width before batching.
 
 | | rows |
 |---|---:|
-| train | 2,567,166 |
-| validation | 733,242 |
-| test | 364,303 |
-| catalogue (`features/tracks.parquet`) | 1,299,103 |
+| train | 2,952,038 |
+| validation | 842,779 |
+| test | 419,180 |
+| catalogue (`features/tracks.parquet`) | 1,590,639 |
 
-By source, in the training rows: KEXP 324,653 · SRF 3 171,595 · BBC 6 Music
-150,586 · SRF Virus 126,375 · Spinitron WQSV 119,354 · ABC Double J 117,774 ·
-WXYC 117,758 · SRF 1 112,961 · WMBR 112,692 · BBC 2 95,258. 40 sources
-contribute in total.
+By source, in the training rows: KEXP 324,655 · WFMU 185,844 · SRF 3 171,835 ·
+BBC 6 Music 151,016 · WUVT 128,857 · SRF Virus 126,567 · Spinitron WQSV
+119,592 · ABC Double J 117,890 · WXYC 117,830 · SRF 1 113,530 · WMBR 112,794 ·
+BBC 2 95,530. 46 sources contribute in total.
 
 ## Columns
 
@@ -107,7 +107,8 @@ pos_artist, pos_title, pos_year, pos_genres
 - `ctx_artist`, `ctx_title`, `ctx_year`, `ctx_genres` and the `pos_*` fields
   match `ctx_ids` and `pos_id`
 - `source` — `kexp`, `bbc6`, `bbc1`, `bbc2`, `wxyc`, `abc`,
-  `abcdoublej`, `nts`, `wmbr`, `wfmu`, `ksds`, `bffm`, the Swiss stations
+  `abcdoublej`, `nts`, `wmbr`, `wfmu`, `ksds`, `wrek`, `wpfw`, `wslr`, `wuvt`,
+  `echoes`, `hos`, `bffm`, the Swiss stations
   (`srf1`, `srf3`, `virus`), the Cadence stations (`wbgo`, `kutx`,
   `wyep`, `wrti`, `wemu`, `krcb`, `wwfm`, `ksut`, `weaa`, `kpr`, `wdet`,
   `thenorth`) and the Spinitron stations (`wqsv`, `wevl`, `kuaa`, `kbem`,
@@ -126,9 +127,9 @@ extraction) and **133 vector means** — `mfcc` 13, `gfcc` 13, `barkbands` 27,
 ranker reads as an optional block. There are no high-level classifier dims.
 
 Every context and positive track has a non-empty artist and title. The year is
-the earliest official MusicBrainz release year, and it is null for **2.0% of
-training rows** (50,428 train, 14,339 validation, 7,167 test) — recordings with
-no MusicBrainz release year. Source-reported fallback years are no longer used.
+the earliest official MusicBrainz release year, and it is null for **1.9% of
+training rows** (55,529 train, 15,831 validation, 7,934 test) — recordings with
+no MusicBrainz release year. Source-reported fallback years are not used.
 Genre is optional and may be an empty list. There is no album field on the
 context rows.
 
@@ -141,7 +142,9 @@ context rows.
    consecutive music segments within 120 s of each other), WXYC playlists, ABC
    Triple J and Double J plays, NTS shows (tracklists with the offset into the
    mix; `Unknown Artist / Unknown Track` placeholders are dropped and break the
-   run), WMBR and WFMU freeform show playlists, KSDS jazz/blues, BFFM, the Swiss
+   run), WMBR and WFMU freeform show playlists (full 2000–2026 archive), KSDS
+   jazz/blues, WREK freeform, WPFW and WSLR (Confessor community logs), WUVT
+   college radio, Echoes and Hearts of Space programmes, BFFM, the Swiss
    public stations SRF 1, SRF 3 and SRF Virus, 12 NPR Cadence stations (WBGO,
    KUTX, WYEP, WRTI, WEMU, KRCB, WWFM, KSUT, WEAA, KPR, WDET, The North 103.3)
    and 13 Spinitron community stations. Consecutive plays are kept only within a
@@ -173,7 +176,7 @@ context rows.
    id for part of its plays, so plays are resolved to a recording; one recording
    can end up spread over hundreds of plays. Those rows have identical features
    and cannot be told apart, so the catalogue keeps one row per `(source, mbid)`: 
-   **1,299,103 rows** over **599,541 distinct MBIDs**. Transitions name
+   **1,590,639 rows** over **690,174 distinct MBIDs**. Transitions name
    recordings too, and back-to-back repeats of one recording are kept as
    self-transitions.
 7. **Context.** One row per position: up to six preceding tracks and the positive

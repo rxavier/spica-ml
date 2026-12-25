@@ -12,8 +12,8 @@ tags:
 
 Ranks candidate tracks as the continuation of what has been playing. Given up to six
 recent tracks, it scores every candidate and the highest score is the pick. Trained
-on 2,567,166 context rows over 1,299,103 source-recording rows (599,541 distinct
-MBIDs) from 40 sources (`rxavier/spica-transitions`).
+on 4,213,997 context rows over 1,590,639 source-recording rows (690,174 distinct
+MBIDs) from 46 sources (`rxavier/spica-transitions`).
 
 This is a ranking model, not a generative one: it produces one score per candidate.
 
@@ -53,8 +53,8 @@ entirely.
 The lowlevel centre/scale stored in `config.json:lowlevel_mean` / `lowlevel_std`
 are robust statistics (median and q84−q16 spread) rather than mean/std: a few
 extreme AcousticBrainz values would otherwise collapse heavy-tailed descriptors.
-Only 10,908 non-finite cells in 1,620 tracks are median-filled; columns are
-filtered before imputation.
+Non-finite cells in kept columns are median-filled; columns are filtered before
+imputation.
 
 ## Usage
 
@@ -93,41 +93,42 @@ Parity with the torch module: max abs error ~3e-6.
 ## Evaluation
 
 Pooled 256-candidate evaluation on the held-out, source-split validation set
-(733,242 rows, 40 sources); chance is 1/256 = .0039.
+(842,779 rows, 46 sources); chance is 1/256 = .0039.
 
 | | R@1 |
 |---|---:|
 | random | .0039 |
 | Essentia cosine to the context | ~.01 |
-| **this model** | **.0750** |
-| macro average over sources (≥1k rows) | .0888 |
+| **this model** | **.0779** |
+| macro average over sources (≥1k rows) | .0882 |
 
-On the held-out test split (364,303 rows): R@1 **.0726**, hit@10 .2598, NDCG@10
-.1531, macro R@1 .0835.
+On the held-out test split (419,180 rows): R@1 **.0756**, hit@10 .2714, NDCG@10
+.1600, macro R@1 .0845.
 
-The previous `spica-ranker` checkpoint, trained on the older 42-source corpus, scores
-.0669 on this same rebuilt validation split; thus this model is +12.1% relative on
-identical rows. Its older .0941 was measured on the old 464k-row validation split
-and is not directly comparable.
+The previous `spica-ranker` checkpoint (`clean_v2`, trained on the 40-source corpus)
+scored .0750 on its own rebuilt validation split; this model scores .0779 on the
+46-source split (+3.8% relative). Because the validation split changed with the
+corpus, that is a corpus-to-corpus comparison rather than an identical-rows test.
 
 Per source, in validation rows:
 
 ```
-wwfm .366  kpoo .214  kuyi .174  kpr  .167  kkup .157
-kcsm .129  wdcb .122  wevl .120  ksds .119  kzum .116
-nts  .113  wmbr .113  ktuh .112  bffm .104  kexp .094
-kbem .091  wemu .088  ksvr .075  bbc1 .068  wzrd .067
-wqsv .066  srf3 .064  krcb .063  virus .060 wdet .059
-wrti .056  kuaa .053  wxyc .047  weaa .043  thenorth .043
-wfmu .042  abc  .035  ksut .033  abcdoublej .033
-bbc6 .030  wyep .023  srf1 .021  bbc2 .021  kutx .019
-wbgo .019
+wwfm .318  kpoo .220  kuyi .178  kpr  .169  kkup .161
+kcsm .128  wdcb .122  nts  .117  wmbr .115  ktuh .115
+ksds .114  kzum .114  wevl .112  wpfw .109  bffm .108
+hos  .102  wfmu .097  kexp .096  kbem .096  wemu .087
+wuvt .086  wslr .084  ksvr .078  bbc1 .072  wzrd .070
+wqsv .066  krcb .064  srf3 .064  wdet .063  virus .060
+wrek .059  kuaa .054  wrti .054  wxyc .048  weaa .047
+thenorth .045  echoes .040  abc  .034  ksut .033  abcdoublej .032
+bbc6 .030  kutx .026  wyep .023  srf1 .021  bbc2 .020
+wbgo .015
 ```
 
-By available history: one track .0673, two .0786, three or more .0952. Cold-start
-rows (unseen artist) .0698, warm .0755, track-disjoint .1302.
+By available history: one track .0707, two .0809, three or more .0967. Cold-start
+rows (unseen artist) .0708, warm .0786, track-disjoint .1337.
 
-The training selection used a 60k-row sample and was verified on the full 733k
+The training selection used a 60k-row sample and was verified on the full 842k
 validation split; the old 20k sample was optimistic by roughly .004 absolute.
 
 ## What was tried
@@ -172,13 +173,14 @@ Measured across earlier builds of the corpus and selected on validation R@1 (abs
 
 ## Training data
 
-2,567,166 context rows over 1,299,103 source-recording rows (599,541 distinct
-MBIDs) from 40 sources: KEXP, BBC Radio 1 / 2 / 6 Music, WXYC, ABC Triple J and
-Double J, NTS, WMBR, WFMU, KSDS, BFFM, SRF 1 / SRF 3 / SRF Virus, NPR Cadence and
+4,213,997 context rows over 1,590,639 source-recording rows (690,174 distinct
+MBIDs) from 46 sources: KEXP, BBC Radio 1 / 2 / 6 Music, WXYC, ABC Triple J and
+Double J, NTS, WMBR, WFMU (full 2000–2026 archive), KSDS, WREK, WPFW, WSLR,
+WUVT, Echoes, Hearts of Space, BFFM, SRF 1 / SRF 3 / SRF Virus, NPR Cadence and
 Spinitron community stations. Deezer, Jazz24 and The Current were excluded.
 In-batch negatives (512 per step) with false-negative guards: own positive,
 duplicates, recorded successors within 6 plays, and candidates at low-level cosine
-> 0.95 to the context. Year is missing for 2.0% of rows and encoded as unknown.
+> 0.95 to the context. Year is missing for 1.9% of rows and encoded as unknown.
 
 ## License
 
