@@ -25,6 +25,11 @@ Held-out test: hit@5 .18980, hit@10 .27140, MRR .14351, NDCG@10 .15999
 (.08818 vs .08883; 43 vs 38 sources reported) and +1.1% relative on test
 (.08445 vs .08350; 41 vs 37 sources).
 
+Published: model `rxavier/spica-ranker` @ `5fb2f96a993d359e9f007bb449ba40f476190bb7`
+(1,785,137 parameters; Torch/numpy parity max abs error 3.8e-6); dataset
+`rxavier/spica-transitions` @ `fb277fbe2cbcab5daa20809639dd398fe284a4e8` (all
+four Parquet files + card, 3.28 GB; remote LFS SHA-256 verified against the build).
+
 ## Rebuilt 40-source corpus, December 2026: `clean_v2`
 
 The dataset was rebuilt after dropping Deezer/Jazz24, removing NTS placeholders,

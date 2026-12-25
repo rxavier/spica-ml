@@ -1,4 +1,32 @@
-# Handoff — 2026-12-23 rebuild, disambiguation, and clean_v2
+# Handoff — 2026-12-25, 46-source rebuild and clean_v3
+
+The canonical build lives at `/media/spica-cache/work-data/output` on the server
+and `/mnt/ssd-storage/spica-ml/data/data/output` on the desktop, and is published
+to `rxavier/spica-transitions`.
+
+- 46 sources: added WREK, Confessor (WPFW/WSLR), WUVT, Echoes, Hearts of Space,
+  and expanded WFMU to the full 2000–2026 archive. Deezer/Jazz24 remain excluded.
+- All 46 source play tables were re-resolved against the required release-aware
+  `mb/derived/key_resolution.parquet`; pre-disambiguation plays are backed up at
+  `/media/spica-cache/work-data/plays_backup_20261225`. AB numeric/vector parquets
+  hold 1,075,987 MBIDs on the server.
+- Dataset: assembled tracks 10,928,083 / transitions 31,763,368 / sequences
+  3,346,088; catalogue **1,590,639 recordings / 690,174 MBIDs / 668 cols**
+  (1,551,955 with a year); feature transitions/context **4,213,997** (train
+  2,952,038 / val 842,779 / test 419,180); year null 1.88–1.89%.
+- Training: `prep_46` (`ll527-vec133-v1`) and run `clean_v3` on the desktop,
+  same recipe as `clean_v2` (d=256 transformer, vectors, soft successors 1.0,
+  batch 512, lr 4e-4, 20 epochs). Full-val R@1 .07786 / NDCG@10 .16301; test R@1
+  .07563 / NDCG@10 .15999 (vs `clean_v2` .07501 / .07257 R@1). Artifacts:
+  `/mnt/ssd-storage/spica-ml/work/runs/clean_v3`; release staging:
+  `/mnt/ssd-storage/spica-ml/work/release/spica-ranker-clean-v3`.
+- Published HF: model `rxavier/spica-ranker` @ `5fb2f96a` (1,785,137 params;
+  Torch/numpy parity 3.8e-6); dataset `rxavier/spica-transitions` @ `fb277fbe`
+  (four Parquet files + card; remote LFS SHA-256 verified).
+- Desktop sleep restored to 120 s after training/publishing. `prep_clean2` /
+  `clean_v2` remain for comparison.
+
+## 2026-12-23 rebuild, disambiguation, and clean_v2
 
 The 2026-12-23 rebuild lives at `/mnt/ssd-storage/spica-ml/data/data/output`
 (desktop) and is published to `rxavier/spica-transitions`.
