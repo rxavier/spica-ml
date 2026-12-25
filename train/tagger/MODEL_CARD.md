@@ -40,7 +40,9 @@ out = tagger.score([{"features": [...377 raw values...],
 
 Feature order is `config.json:feature_columns` and `config.json:vector_columns`;
 standardisation and target scaling are in the same file, so raw AcousticBrainz
-values are all you need.
+values are all you need. Lowlevel and vector standardisation use the same stats
+as the matching `rxavier/spica-ranker` release (robust median / q84-q16 for
+lowlevel).
 
 ## Numpy
 

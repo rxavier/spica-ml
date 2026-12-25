@@ -68,8 +68,10 @@ Splitting by track leaks: artists recur across recordings.
 
 - The labels are corporate model outputs; `tempo` and `liveness` do not transfer
   (a 510-dim student reaches R² ≈ .24 and .32 on them).
-- Feature values in `tracks.parquet` are already `(raw - mean) / std`, clipped to
-  ±10; raw values come from AcousticBrainz by MBID.
+- Feature values in `tracks.parquet` are already standardised and clipped to ±10;
+  lowlevel features use the transitions-ranker robust scaling (median /
+  q84-q16) from the matching prep meta, so raw AcousticBrainz values map to the
+  same normalised inputs as `rxavier/spica-ranker`.
 
 ## Licence
 

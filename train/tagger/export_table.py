@@ -52,6 +52,7 @@ def main() -> None:
         "targets": targets,
         "feature_columns": cols,
         "feature_standardisation": {
+            "scaling": meta.get("lowlevel_scaling"),
             "mean": [float(v) for v in meta["lowlevel_mean"]],
             "std": [float(v) for v in meta["lowlevel_std"]],
             "clip": 10.0,

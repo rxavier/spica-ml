@@ -30,9 +30,15 @@ uv run --project data python -m data.tags.build_spotify \
     --embeat ~/spica-cache/spica/embeat \
     --isrc-map data/data/mb/isrc_map.parquet \
     --artist-title tables/artist_title_matches.parquet \
-    --meta prep/meta.json --tracks data/data/output/tracks.parquet \
+    --meta prep_46/meta.json --tracks data/data/output/tracks.parquet \
     --out tables/spotify_tags.npz
 ```
+
+Use the transitions prep meta that matches the published `rxavier/spica-ranker`
+(`prep_46/meta.json` for clean_v3): lowlevel features are standardised with its
+`median-q84q16-v1` stats, so raw AcousticBrainz descriptors map to the same
+normalised inputs in both models. Vector stats from the same meta are carried
+through `add_vectors --meta` into the checkpoint config.
 
 Drop `--exclude` for a full rebuild; `build_spotify.py` keeps ISRC matches over
 artist/title matches for the same MBID. The chosen source is stored as
@@ -55,6 +61,7 @@ stats and carries those stats into the checkpoint):
 uv run --project data python -m data.tags.add_vectors \
     --tags tables/spotify_tags_250k.npz \
     --vectors ab/lowlevel_vectors.parquet \
+    --meta prep_46/meta.json \
     --out tables/spotify_tags_250k_vec133.npz
 ```
 

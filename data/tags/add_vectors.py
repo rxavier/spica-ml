@@ -1,16 +1,20 @@
 """Join the AB vector means onto the Spotify tag table.
 
-    python -m data.tags.add_vectors --tags tables/spotify_tags_250k.npz \
+    python -m data.tags.add_vectors --tags tables/spotify_tags_at.npz \
         --vectors ab/lowlevel_vectors.parquet \
-        --out tables/spotify_tags_250k_vec133.npz
+        --meta prep_46/meta.json \
+        --out tables/spotify_tags_at_vec133.npz
 
-The values stay raw: the trainer standardises the block with train-split stats
-and writes those stats into the checkpoint, which the published config carries.
+The values stay raw in X. With ``--meta`` (the transitions prep meta matching
+the published ranker), its ``vectors.mean``/``vectors.std`` are carried into the
+npz so the trainer standardises with the same stats as the transitions model;
+without it the trainer falls back to tag-train split stats.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +31,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tags", required=True, help="spotify_tags*.npz")
     ap.add_argument("--vectors", required=True, help="lowlevel_vectors.parquet")
+    ap.add_argument(
+        "--meta",
+        default=None,
+        help="transitions prep meta.json carrying vector_mean/std to standardise with",
+    )
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -52,6 +61,16 @@ def main() -> None:
     }
     if "match_method" in d.files:
         payload["match_method"] = d["match_method"]
+    if args.meta:
+        meta = json.loads(Path(args.meta).read_text())
+        vectors_meta = meta.get("vectors", {})
+        meta_cols = list(vectors_meta.get("columns", []))
+        if sorted(meta_cols) != sorted(names):
+            raise SystemExit(f"{args.meta} vector columns do not match {len(names)} vector names")
+        order = [meta_cols.index(c) for c in names]
+        payload["vector_mean"] = np.asarray(vectors_meta["mean"], dtype=np.float32)[order]
+        payload["vector_std"] = np.asarray(vectors_meta["std"], dtype=np.float32)[order]
+        print(f"using vector stats from {args.meta}")
     np.savez(out, **payload)
     print(f"wrote {out}: {X.shape[0]:,} rows, {X.shape[1]} + {block.shape[1]} inputs")
 

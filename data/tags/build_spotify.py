@@ -97,6 +97,7 @@ def main() -> None:
     cols = [c[3:] for c in meta["lowlevel"]["columns"]]
     mean = np.asarray(meta["lowlevel_mean"], dtype=np.float32)
     std = np.asarray(meta["lowlevel_std"], dtype=np.float32)
+    print(f"feature scaling: {meta.get('lowlevel_scaling', 'default')}", flush=True)
 
     embeat = _embeat_glob(args.embeat)
     temp_dir = Path(args.temp_dir).expanduser()

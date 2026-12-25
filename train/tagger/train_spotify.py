@@ -58,12 +58,18 @@ def main() -> None:
     vector_mean = vector_std = None
     if vector_columns:
         # The low-level block arrives standardised from the dataset build. The
-        # vector block does not, so standardise it here with train-split stats
-        # and clip like inference will: the app applies the same transform with
-        # the vector_mean/std this checkpoint carries.
+        # vector block is raw; use the stats carried by add_vectors (matching
+        # the transitions ranker) when present, else train-split stats.
         n_low = X.shape[1] - len(vector_columns)
-        vector_mean = X[tr, n_low:].mean(0)
-        vector_std = X[tr, n_low:].std(0).clip(min=1e-6)
+        if "vector_mean" in d.files and "vector_std" in d.files:
+            vector_mean = d["vector_mean"].astype(np.float32)
+            vector_std = d["vector_std"].astype(np.float32)
+            if len(vector_mean) != len(vector_columns) or len(vector_std) != len(vector_columns):
+                raise SystemExit("vector_mean/vector_std length does not match vector_columns")
+            print("using vector stats carried by the dataset")
+        else:
+            vector_mean = X[tr, n_low:].mean(0)
+            vector_std = X[tr, n_low:].std(0).clip(min=1e-6)
         X = X.copy()
         X[:, n_low:] = np.clip((X[:, n_low:] - vector_mean) / vector_std, -10.0, 10.0)
     print(
