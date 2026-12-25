@@ -42,15 +42,17 @@ def main() -> None:
         raise SystemExit(f"{missing} recording(s) have no vector block; refusing")
 
     out = Path(args.out)
-    np.savez(
-        out,
-        X=np.concatenate([X.astype(np.float32), block], axis=1),
-        Y=d["Y"],
-        artist=d["artist"],
-        mbid=mbid,
-        targets=d["targets"],
-        vector_columns=np.array(names),
-    )
+    payload = {
+        "X": np.concatenate([X.astype(np.float32), block], axis=1),
+        "Y": d["Y"],
+        "artist": d["artist"],
+        "mbid": mbid,
+        "targets": d["targets"],
+        "vector_columns": np.array(names),
+    }
+    if "match_method" in d.files:
+        payload["match_method"] = d["match_method"]
+    np.savez(out, **payload)
     print(f"wrote {out}: {X.shape[0]:,} rows, {X.shape[1]} + {block.shape[1]} inputs")
 
 

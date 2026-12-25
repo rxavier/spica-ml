@@ -2,17 +2,45 @@
 
 Training table for the Spotify-attribute student: recording MBID, the 377
 AcousticBrainz low-level features, and nine continuous Spotify attributes. Built
-without audio: the labels join by ISRC, the features come from the
+without audio: the labels join by ISRC, with an exact artist/title fallback for
+AB recordings the ISRC map cannot resolve; the features come from the
 AcousticBrainz API by MBID.
 
 ## Build
 
+Two match sources feed `build_spotify.py`:
+
+1. **ISRC (preferred):** `isrc_map.parquet` intersected with embeat ISRCs. The
+   build does this join directly unless `--matched mbid,isrc.parquet` is given.
+2. **Exact artist/title fallback:** `resolve_artist_title.py` targets AB
+   recordings with both `lowlevel_numeric` and `lowlevel_vectors`. It normalises
+   artist/title like `data.transitions.sources.resolve`, drops empty keys,
+   accepts keys unique across the full MusicBrainz index, and accepts ambiguous
+   keys only when embeat `release_year` equals the recording's MusicBrainz year.
+   Stripped-title / first-artist passes are not used: they added <1% with lower
+   precision.
+
 ```sh
+uv run --project data python -m data.tags.resolve_artist_title \
+    --embeat ~/spica-cache/spica/embeat \
+    --exclude tables/spotify_tags_250k.npz \
+    --out tables/artist_title_matches.parquet
+
 uv run --project data python -m data.tags.build_spotify \
-    --embeat ~/spica-cache/spica/embeat --matched tables/matched_isrc.parquet \
+    --embeat ~/spica-cache/spica/embeat \
+    --isrc-map data/data/mb/isrc_map.parquet \
+    --artist-title tables/artist_title_matches.parquet \
     --meta prep/meta.json --tracks data/data/output/tracks.parquet \
     --out tables/spotify_tags.npz
 ```
+
+Drop `--exclude` for a full rebuild; `build_spotify.py` keeps ISRC matches over
+artist/title matches for the same MBID. The chosen source is stored as
+`match_method` (`isrc`, `artist_title_unique`, `artist_title_year`) in the npz
+and exported to `tracks.parquet`; `export_table.py` also records per-method
+counts overall and by split in `meta.json`. Leave-ISRC-out validation on the
+273,981-row ISRC table measured 97.3% same-MBID precision for unique keys and
+91.8% for year-gated ambiguous keys.
 
 `build_spotify.py` joins `GD-Studio/embeat_45m_spotify_tracks` (45M rows / 9.5 GB,
 keyed by ISRC) to the MusicBrainz ISRC map, then attaches the 377 AB features.
@@ -30,7 +58,7 @@ uv run --project data python -m data.tags.add_vectors \
     --out tables/spotify_tags_250k_vec133.npz
 ```
 
-## Measured
+## Measured (ISRC-only baseline)
 
 ```
 MBIDs with Spotify labels (embeat ∩ MB ISRC map)   4,043,263

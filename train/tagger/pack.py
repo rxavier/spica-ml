@@ -53,7 +53,8 @@ def main() -> None:
         "targets": targets,
         "target_mean": [float(v) for v in ckpt["ym"]],
         "target_std": [float(v) for v in ckpt["ys"]],
-        "label_source": "Spotify audio features (ISRC join), not human annotations",
+        "label_source": "Spotify audio features (MusicBrainz ISRC match, with exact "
+        "artist/title fallback), not human annotations",
         "feature_source": "AcousticBrainz low-level descriptors, CC0",
     }
     if vector_columns:

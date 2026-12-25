@@ -19,12 +19,12 @@ vectors and a few matrix multiplies. Both blocks are required.
 |---|---:|---:|---:|
 {{METRICS}}
 
-Trained on 273,981 recordings, artist-grouped 80/10/10. Targets are Spotify's own
-model outputs, joined to MusicBrainz recordings by ISRC; the features are
-AcousticBrainz's CC0 descriptors. The vector block lifts instrumentalness
-(R² .713 -> .744) and acousticness (.912 -> .923) on the same held-out rows,
-which is where the scalar low-level block was weakest. `tempo` and `liveness`
-remain weak (R² ≤ .36) and should not be used.
+Trained on 702,325 recordings (559,703 train / 72,222 val / 70,400 test),
+artist-grouped 80/10/10. Targets are Spotify's model outputs, matched to
+MusicBrainz recordings by ISRC plus exact artist/title fallback for remaining
+AcousticBrainz recordings (see `rxavier/spica-tags`); the features are
+AcousticBrainz's CC0 descriptors. `tempo` and `liveness` remain weak (test
+R² .24 and .32) and should not be used.
 
 ## Usage
 
