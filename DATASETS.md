@@ -163,7 +163,7 @@ catalogue from this tree produces `ll_*` only.
 - Output: **one row per mbid** with the vector and categorical fields the scalar
   flattener drops: `hpcp`, `thpcp`, `chords_hist`, `mfcc`, `gfcc`, `barkbands`,
   `erbbands`, `melbands`, `sc_coeffs` (means) plus the key/chord strings
-- 240 columns; 527,214 rows at the time of writing
+- 240 columns; 1,075,987 rows at the time of writing
 - Used by `train.ranker.data.prepare` when `SPICA_AB_VECTORS` points at it; the
   ranker's optional vector block reads 133 of those dims (the timbre envelope)
 
@@ -361,17 +361,17 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - `build_dataset` writes 5,370,615 rows (KEXP 2,078,337 · WXYC 915,328 · BBC 6
   Music 702,038 · Radio 1 758,873 · Radio 2 498,864 · Deezer 77,847 · ABC
   345,155); `merge_radio` drops every radio source and rebuilds it from the
-  per-source plays (which already carry their resolved `mbid`), keeping KEXP and
-  Deezer — the current assembled table is **26,642,426** transitions over
-  **3,018,806** sequences from 42 sources
+  per-source plays (which already carry their resolved `mbid`), keeping KEXP —
+  the current assembled table is **31,763,368** transitions over **3,346,088**
+  sequences from 46 sources
 
 ### `output/tracks.parquet`
 
 - Producer: `dataset.build_dataset`
 - `build_dataset` writes 2,851,037 source-keyed tracks (KEXP 1,742,145 · WXYC
   441,742 · BBC 6 Music 239,541 · Radio 1 205,382 · Radio 2 102,862 · Deezer
-  59,558 · ABC 59,807); after `merge_radio` the table is **8,640,380** tracks
-  (42 sources), each carrying the `mbid` its source resolved
+  59,558 · ABC 59,807); after `merge_radio` the table is **10,928,083** tracks
+  (46 sources), each carrying the `mbid` its source resolved
 - Fields include artist/title/album/year/MBID/ISRC/genres/genre_source
 
 ## Feature dataset
@@ -380,16 +380,16 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 
 - Producer: `dataset.build_features`
 - Input: assembled tracks/transitions and the AB lowlevel table
-- Output: **1,091,481 recordings** over 42 sources (KEXP 164,978 · WMBR
-  101,668 · NTS 86,707 · WXYC 75,483 · BFFM 57,440 · KTUH 43,925 · thenorth
-  41,118 · 6 Music 38,289 · KKUP 35,854 · KSDS 34,467 · … 42 sources in total),
-  668 columns
+- Output: **1,590,639 recordings** over 46 sources (WFMU 169,697 · KEXP
+  164,499 · WMBR 119,396 · NTS 93,917 · WXYC 90,905 · WUVT 81,629 · BFFM
+  71,758 · KTUH 58,424 · 6 Music 54,018 · thenorth 50,591 · … 46 sources in
+  total), 668 columns
 - **One row per `(source, recording)`**, id = `<source>:<mbid>`. Ingest keys a
   track by its play id whenever KEXP had no `recording_id` at fetch time — 73%
   of plays, and essentially all of them before 2020 — so one recording was spread
   over many rows until MBID resolution gave it an identity. Those rows are
   indistinguishable to a ranker (same MBID means the same feature vector), so
-  they are collapsed here: 1,440,440 play rows become 1,091,481 recordings.
+  they are collapsed here: 1,935,573 play rows become 1,590,639 recordings.
   Transitions that are back-to-back plays of one recording become self-transitions
   and are kept — a station repeating a track is real
 - Columns: metadata (`id`, `source`, `artist`, `title`, `album`, `year`, `mbid`,
@@ -401,17 +401,16 @@ at 0.6-0.9 and are not worth ingesting. The full table is in
 - The 71 `hl_*` high-level classifiers are **not** in this build. They were model
   input until `v9-nohl`, and their only other use (artist/genre negative mining)
   was removed with the `ab_highlevel` module
-- Year is the MusicBrainz earliest-official release year where one exists, else
-  the source-reported release year (KEXP `release_date`, WXYC `release_year`),
-  else null. Album is carried here; the context rows do not include it
+- Year is the MusicBrainz earliest-official release year; unknown years stay
+  null. Album is carried here; the context rows do not include it
 
 ### `output/features/transitions.parquet`
 
 - Producer: `dataset.build_features`
 - Input: assembled transitions, restricted to tracks with features
 - Sequences are **broken wherever a track lacks features**; runs shorter than 2
-  are dropped, so 26,642,426 assembled transitions become **2,318,026** — the
-  radio sources run at 8.7 usable transitions per 100 assembled plays overall
+  are dropped, so 31,763,368 assembled transitions become **4,213,997** — the
+  radio sources run at 13.3 usable transitions per 100 assembled plays overall
 - Ids are rewritten to `<source>:<mbid>` here, so transitions name recordings
 - Split assigned here: `crc32("<source>|<sequence>") % 10` → `<7` train, `<9` val,
   else test (70/20/10 by sequence, not by row)
@@ -484,10 +483,10 @@ Fingerprint of the current build — compare after a rebuild:
 
 | | |
 |---|---:|
-| catalogue (`output/features/tracks.parquet`) | 1,299,103 rows x 668 columns (527 `ll_`, 133 vectors) |
-| catalogue rows with a year | 1,265,771 |
-| feature transitions | 3,664,711 |
-| context rows | 3,664,711 (train 2,567,166 / val 733,242 / test 364,303) |
+| catalogue (`output/features/tracks.parquet`) | 1,590,639 rows x 668 columns (527 `ll_`, 133 vectors) |
+| catalogue rows with a year | 1,551,955 |
+| feature transitions | 4,213,997 |
+| context rows | 4,213,997 (train 2,952,038 / val 842,779 / test 419,180) |
 
 Canonical copies on the server: `data/data/output/{features,context}` for the
 tables, and the training arrays at `$SPICA_PREP`
