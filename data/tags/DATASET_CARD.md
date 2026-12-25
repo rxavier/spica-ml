@@ -59,6 +59,12 @@ also in `meta.json`.
 `valence, energy, danceability, instrumentalness, acousticness, speechiness,
 liveness, tempo, loudness` — Spotify's model outputs, not human annotations.
 
+The shipped tagger (`rxavier/spica-tagger`) predicts six of these:
+`valence, energy, danceability, instrumentalness, acousticness, loudness`.
+`liveness`, `tempo`, and `speechiness` are intentionally omitted because they
+are not relevant to Spica and transfer poorly from AcousticBrainz features
+(test R² ≈ .33, .24, .65 in the 9-target model).
+
 ## Split
 
 Artist-grouped 80/10/10, seed 0: 559,703 train / 72,222 val / 70,400 test.

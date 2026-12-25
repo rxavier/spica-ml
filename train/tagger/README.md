@@ -4,6 +4,19 @@ A tabular regressor over the 377 AcousticBrainz low-level features, trained on
 Spotify's audio attributes. No audio, no streaming features at inference: score a
 track from its features and a matrix multiply does the rest.
 
+The shipped model predicts six targets: `valence, energy, danceability,
+instrumentalness, acousticness, loudness`. `liveness`, `tempo`, and
+`speechiness` are dropped: not relevant to Spica and badly predicted from these
+features (R² ≈ .33, .24, .65); removing them also improved every remaining
+target.
+
+Train with:
+
+```sh
+python -m train.tagger.train_spotify --data spotify_tags_vec133.npz \
+    --drop-targets liveness,tempo,speechiness --out runs/spotify
+```
+
 | script | task | table |
 |---|---|---|
 | `train_spotify.py` | 9 continuous attributes (MSE) | `data/tags/build_spotify.py` |
@@ -12,38 +25,32 @@ track from its features and a matrix multiply does the rest.
 
 ## Held-out
 
-273,981 recordings, artist-grouped 80/10/10:
+702,325 recordings, artist-grouped 80/10/10, six targets:
 
 ```
-energy           R² .887   r .942
-acousticness     R² .923   r .961
-danceability     R² .820   r .906
-loudness         R² .799   r .894
-valence          R² .751   r .867
-instrumentalness R² .744   r .863
-speechiness      R² .655   r .810
-liveness         R² .353   r .595   weak
-tempo            R² .226   r .476   weak (AB and Spotify estimate differently)
+valence          R² .773   r .879
+energy           R² .889   r .943
+danceability     R² .836   r .914
+instrumentalness R² .775   r .880
+acousticness     R² .929   r .964
+loudness         R² .780   r .883
 ```
 
-Mean R² .684, up from .681 without the vector block. The block pays off where the
-scalar low-level surface is weakest: instrumentalness +.032 and acousticness +.011
-(paired p<.001), against −.002 danceability and −.007 tempo.
-
-At 165,502 recordings the mean R² was .648; doubling the AB coverage moved the
-weak axes most (speechiness +.073, liveness +.052, instrumentalness +.048).
+Mean R² **.830** over the six targets. The 9-target model scored .682 after
+robust normalisation; dropping `liveness`, `tempo`, and `speechiness` improved
+each of the six remaining targets by +0.005 to +0.013.
 
 ## What was tried
 
 | change | effect |
 |---|---|
-| **133 vector means beside the 377 scalars** (adopted) | mean R² .681 → .684; instrumentalness +.032, acousticness +.011, danceability −.002, tempo −.007 |
-| hidden 1024 (0.92M params) | mean R² .678 — overfits |
-| hidden 2048 (3.1M params) | .672 — overfits more |
+| **133 vector means beside the 377 scalars** | helpful; shipped |
+| hidden 1024 / 2048 | overfits (test mean R² drops) |
+| 400 epochs | no gain over 200 |
+| drop `liveness`, `tempo`, `speechiness` | every remaining target +0.005 to +0.013 |
 
-Train loss falls from .431 to .289 while validation R² plateaus at .680 around
-epoch 30 and drifts down after 60. The ceiling is label noise, not capacity: a
-0.33M MLP matches a 9-model GBDT.
+The ceiling is label/feature noise, not capacity: wider models lower train loss
+but hurt test R², and more epochs only continue the same overfit tail.
 
 ## Scoring
 

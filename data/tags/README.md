@@ -51,7 +51,9 @@ counts overall and by split in `meta.json`. Leave-ISRC-out validation on the
 `build_spotify.py` joins `GD-Studio/embeat_45m_spotify_tracks` (45M rows / 9.5 GB,
 keyed by ISRC) to the MusicBrainz ISRC map, then attaches the 377 AB features.
 Targets: valence, energy, danceability, instrumentalness, acousticness,
-speechiness, liveness, tempo, loudness.
+speechiness, liveness, tempo, loudness. The shipped tagger drops `liveness`,
+`tempo`, and `speechiness`: not relevant to Spica and weak in metrics
+(`train_spotify.py --drop-targets liveness,tempo,speechiness`).
 
 The tagger that ships also reads the 133 AB vector means. `add_vectors.py` joins
 them by MBID (raw values; the trainer standardises the block with train-split

@@ -1,11 +1,15 @@
-"""Spica tagger: 377 low-level descriptors + 133 vector means -> nine audio attributes.
+"""Spica tagger: 377 low-level descriptors + 133 vector means -> six audio attributes.
 
 Standalone inference, torch + safetensors only. Weights and preprocessing are in
 ``config.json``; each block is standardised here with the shipped mean/std.
 
     tagger = SpicaTagger.from_pretrained("rxavier/spica-tagger")
     out = tagger.score([{"features": [377 raw values], "vectors": [133 raw values]}, ...])
-    # out: [n_tracks, 9] in the order config["targets"]
+    # out: [n_tracks, 6] in config["targets"] order:
+    # valence, energy, danceability, instrumentalness, acousticness, loudness
+
+``liveness``, ``tempo`` and ``speechiness`` are intentionally omitted: they are
+not used by Spica and transfer poorly (R² ~.33 / .24 / .65 in the 9-target model).
 """
 
 from __future__ import annotations

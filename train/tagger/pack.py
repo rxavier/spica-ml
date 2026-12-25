@@ -57,6 +57,9 @@ def main() -> None:
         "artist/title fallback), not human annotations",
         "feature_source": "AcousticBrainz low-level descriptors, CC0",
     }
+    dropped = list(ckpt.get("dropped_targets") or [])
+    if dropped:
+        config["dropped_targets"] = dropped
     if vector_columns:
         config["vector_columns"] = vector_columns
         config["vector_mean"] = [float(v) for v in ckpt["vector_mean"]]

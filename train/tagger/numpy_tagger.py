@@ -1,11 +1,13 @@
-"""Spica tagger in numpy: 377 features -> nine Spotify attributes, no torch.
+"""Spica tagger in numpy: 510 features -> six Spotify attributes, no torch.
 
 Reads ``config.json`` and ``model.safetensors`` from a directory (or a Hugging Face
 repo id, downloaded on first use). The forward pass is the same MLP as the torch
-module: linear, GELU, linear, GELU, linear, then the target scaling.
+module: linear, GELU, linear, GELU, linear, then the target scaling. Output
+columns follow ``config["targets"]`` (six targets; liveness/tempo/speechiness are
+intentionally omitted as not relevant to Spica and weak in metrics).
 
     tagger = SpicaTagger.load("rxavier/spica-tagger")
-    out = tagger.score([{"features": [377 raw values]}, ...])
+    out = tagger.score([{"features": [377 raw values], "vectors": [133 raw values]}, ...])
 """
 
 from __future__ import annotations

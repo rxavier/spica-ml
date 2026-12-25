@@ -46,12 +46,27 @@ def main() -> None:
     ap.add_argument("--hidden", type=int, default=512)
     ap.add_argument("--patience", type=int, default=25)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--drop-targets",
+        default="",
+        help="comma-separated target names to omit (e.g. liveness,tempo,speechiness)",
+    )
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
     d = np.load(args.data, allow_pickle=False)
-    X, Y = d["X"], d["Y"].astype(np.float32)
-    targets = [str(t) for t in d["targets"]]
+    X = d["X"]
+    all_targets = [str(t) for t in d["targets"]]
+    dropped = [t.strip() for t in args.drop_targets.split(",") if t.strip()]
+    unknown = [t for t in dropped if t not in all_targets]
+    if unknown:
+        raise SystemExit(f"unknown targets to drop: {unknown}; available: {all_targets}")
+    keep = [i for i, t in enumerate(all_targets) if t not in dropped]
+    targets = [all_targets[i] for i in keep]
+    Y = d["Y"].astype(np.float32)[:, keep]
+    if dropped:
+        print(f"dropped targets: {dropped}; training {targets}")
+    vector_columns = [str(c) for c in d["vector_columns"]] if "vector_columns" in d.files else []
     vector_columns = [str(c) for c in d["vector_columns"]] if "vector_columns" in d.files else []
     tr, va, te = split_by_artist(d["artist"], args.seed)
 
@@ -141,6 +156,7 @@ def main() -> None:
     payload = {
         "state": model.state_dict(),
         "targets": targets,
+        "dropped_targets": dropped,
         "ym": ym.tolist(),
         "ys": ys.tolist(),
         "args": vars(args),
@@ -155,7 +171,14 @@ def main() -> None:
         )
     torch.save(payload, out / "student.pt")
     (out / "results.json").write_text(
-        json.dumps({"test": {targets[i]: m[i] for i in m}, "best_val_mean_r2": best}, indent=1)
+        json.dumps(
+            {
+                "test": {targets[i]: m[i] for i in m},
+                "best_val_mean_r2": best,
+                "dropped_targets": dropped,
+            },
+            indent=1,
+        )
     )
     print("->", out / "student.pt")
 
