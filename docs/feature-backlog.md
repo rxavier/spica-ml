@@ -1,9 +1,13 @@
 # Feature backlog
 
-## Vector dynamics block (untried)
+## Vector dynamics block (rejected)
 
-**Status:** idea only — not implemented, not trained, not published. Revisit when doing a
-feature pass rather than during data-source hunting.
+**Status:** tested and rejected, December 2026 — not adopted, not published. See
+`train/ranker/RESULTS.md` ("Second-order vector dynamics block"):
+best 60k selection R@1 .0798 / NDCG@10 .1663 vs `clean_v3` .0801 / .1647, so
+R@1 regressed 0.4% relative while NDCG@10 gained 1.0% relative; early 2–3%
+gains faded by late training, failing the consistent-gain gate. Keep the
+133-dim mean block.
 
 The current model reads:
 

@@ -1,5 +1,34 @@
 # Run leaderboard
 
+## Second-order vector dynamics block, December 2026: rejected
+
+Tested the backlogged 133-dim dynamics block beside the current 133 mean dims:
+`var` for barkbands (27), erbbands (40), melbands (40) plus the diagonal of the
+`mfcc` / `gfcc` covariance matrices (13 + 13), for a combined **266-dim** vector
+block. Extracted from the raw AcousticBrainz payload cache (1,075,998 rows;
+100% defined, finite and non-negative), `log1p`-transformed before train-split
+mean/std scaling and ±10 clipping. The first 133 mean columns' scaling was
+identical to `prep_46`.
+
+Prep `prep_46_dyn` (`ll527-vec266-v1`) matched `prep_46` on every non-vector
+array: 1,590,639 catalogue tracks, 2,952,038 train / 842,779 val / 419,180 test
+rows. Run `clean_v4_dyn266` used the `clean_v3` recipe and seed 0 (4,431,537
+parameters, +34,048 for the wider vector input).
+
+Stopped at epoch 18 of 20 once the 60k validation-selection score plateaued at
+parity; no full-val/test evaluation was run:
+
+| run | best selection R@1 | NDCG@10 |
+|---|---:|---:|
+| `clean_v3` (133 mean dims, 20 epochs) | **.0801** | .1647 |
+| `clean_v4_dyn266` (133 mean + 133 dynamics, epoch 17/18) | .0798 | **.1663** |
+
+The early epochs led `clean_v3` by 2–3% relative R@1, but the advantage
+disappeared as training matured: best R@1 was **−0.4% relative**, while NDCG@10
+was +1.0% relative (epoch 17 best-R@1 checkpoint: R@1 .0798 / NDCG@10 .1661;
+epoch 18: .0797 / .1663). That fails the consistent-gain gate and is noise-level
+at best. Keep the 133-dim mean block; no dataset or model was republished.
+
 ## Rebuilt 46-source corpus, December 2026: `clean_v3`
 
 Dataset rebuilt with the six new sources/expansions: WREK, full WFMU archive
